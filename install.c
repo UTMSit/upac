@@ -102,6 +102,8 @@ int upac_install_package(Package *pkg, const char *install_dir) {
         return -1;
     }
 
+    upac_db_init();
+
     if (upac_resolve_deps(pkg) != 0) return -1;
 
     char build_dir[512];
@@ -112,8 +114,22 @@ int upac_install_package(Package *pkg, const char *install_dir) {
 
     mkdir_p(UPAC_BUILD_DIR);
     mkdir_p(UPAC_STAGING_DIR);
+
+    char rm_cmd[2048];
+    snprintf(rm_cmd, sizeof(rm_cmd), "rm -rf '%s' '%s'", build_dir, staging_dir);
+    if (system(rm_cmd) != 0) {
+        fprintf(stderr, "[upac] Warning: failed to clean build/staging dirs\n");
+    }
+
     mkdir_p(build_dir);
     mkdir_p(staging_dir);
+
+    chmod(build_dir, 0777);
+    chmod(staging_dir, 0777);
+
+    // Set proper permissions for build directory
+    chmod(build_dir, 0777);
+    chmod(staging_dir, 0777);
 
     if (pkg->url[0] != '\0') {
         if (upac_fetch_source(pkg, build_dir) != 0) return -1;
@@ -163,6 +179,7 @@ int upac_install_package(Package *pkg, const char *install_dir) {
             return -1;
         }
     }
+
     mkdir_p(UPAC_FILES_DIR);
 
     char files_list_path[768];
@@ -182,12 +199,6 @@ int upac_install_package(Package *pkg, const char *install_dir) {
     }
 
     fclose(file_list);
-
-    char rm_cmd[1024];
-    snprintf(rm_cmd, sizeof(rm_cmd), "rm -rf '%s'", staging_dir);
-    if (system(rm_cmd) != 0) {
-        fprintf(stderr, "[upac] Warning: failed to cleanup staging\n");
-    }
 
     InstalledPackage installed;
     snprintf(installed.name, sizeof(installed.name), "%s", pkg->name);

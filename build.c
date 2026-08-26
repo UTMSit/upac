@@ -5,6 +5,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <ctype.h>
 #include "upac.h"
 
 static char *strip_quotes(char *str) {
@@ -18,6 +19,231 @@ static char *strip_quotes(char *str) {
 
     *(end + 1) = '\0';
     return start;
+}
+
+static void expand_url(const char *src, const char *version, char *dst, size_t dst_size) {
+    const char *token = "${VERSION}";
+    size_t token_len = strlen(token);
+    size_t ver_len = strlen(version);
+    size_t remaining = dst_size - 1;
+
+    while (*src && remaining > 0) {
+        if (strncmp(src, token, token_len) == 0) {
+            size_t to_copy = ver_len < remaining ? ver_len : remaining;
+            memcpy(dst, version, to_copy);
+            dst += to_copy;
+            remaining -= to_copy;
+            src += token_len;
+        } else {
+            *dst++ = *src++;
+            remaining--;
+        }
+    }
+    *dst = '\0';
+}
+
+static int compare_versions(const char *v1, const char *v2) {
+    char *v1_copy = strdup(v1);
+    char *v2_copy = strdup(v2);
+
+    char *v1_save = v1_copy;
+    char *v2_save = v2_copy;
+
+    char *tok1 = strsep(&v1_copy, ".");
+    char *tok2 = strsep(&v2_copy, ".");
+
+    int result = 0;
+    while (tok1 || tok2) {
+        int n1 = tok1 ? atoi(tok1) : 0;
+        int n2 = tok2 ? atoi(tok2) : 0;
+
+        if (n1 < n2) { result = -1; break; }
+        if (n1 > n2) { result = 1; break; }
+
+        tok1 = tok1 ? strsep(&v1_copy, ".") : NULL;
+        tok2 = tok2 ? strsep(&v2_copy, ".") : NULL;
+    }
+
+    free(v1_save);
+    free(v2_save);
+    return result;
+}
+
+static int is_version_char(char c) {
+    return (c >= '0' && c <= '9') || c == '.';
+}
+
+static int resolve_latest_version(const char *name, const char *url_template, char *resolved_version, char *resolved_ext, size_t buf_size) {
+    (void)buf_size;
+
+    char list_url[4096];
+    char list_file[1024];
+
+    snprintf(list_file, sizeof(list_file), "/tmp/upac-list-%s.html", name);
+
+    const char *pattern = strstr(url_template, "${VERSION}");
+    if (!pattern) return -1;
+
+    size_t prefix_len = pattern - url_template;
+    if (prefix_len > 2048) return -1;
+
+    char dir_url[2048];
+    memcpy(dir_url, url_template, prefix_len);
+    dir_url[prefix_len] = '\0';
+
+    char *last_slash = strrchr(dir_url, '/');
+    if (!last_slash) return -1;
+
+    if (strstr(url_template, "ftp.gnu.org")) {
+        *last_slash = '\0';
+        snprintf(list_url, sizeof(list_url), "%s/", dir_url);
+    } else if (strstr(url_template, "github.com")) {
+        char *archive_pos = strstr(dir_url, "/archive/");
+        if (archive_pos) {
+            *archive_pos = '\0';
+            snprintf(list_url, sizeof(list_url), "%s/releases", dir_url);
+        } else {
+            return -1;
+        }
+    } else {
+        return -1;
+    }
+
+    printf("[upac] Fetching version list from %s\n", list_url);
+
+    char cmd[8192];
+    snprintf(cmd, sizeof(cmd), "curl -fL -s -o '%s' '%s'", list_file, list_url);
+
+    if (system(cmd) != 0) {
+        fprintf(stderr, "[upac] Failed to fetch version list\n");
+        unlink(list_file);
+        return -1;
+    }
+
+    FILE *fp = fopen(list_file, "r");
+    if (!fp) {
+        fprintf(stderr, "[upac] Cannot open version list\n");
+        unlink(list_file);
+        return -1;
+    }
+
+    fseek(fp, 0, SEEK_END);
+    long fsize = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+
+    char *content = malloc(fsize + 1);
+    if (!content) {
+        fclose(fp);
+        unlink(list_file);
+        return -1;
+    }
+
+    size_t bytes_read = fread(content, 1, fsize, fp);
+    if (bytes_read != (size_t)fsize) {
+        free(content);
+        fclose(fp);
+        unlink(list_file);
+        return -1;
+    }
+    content[fsize] = '\0';
+    fclose(fp);
+
+    char latest[256] = {0};
+    char latest_ext[32] = {0};
+
+    if (strstr(list_url, "ftp.gnu.org")) {
+        char search_prefix[512];
+        snprintf(search_prefix, sizeof(search_prefix), "href=\"%s-", name);
+
+        char *pos = content;
+        while ((pos = strstr(pos, search_prefix)) != NULL) {
+            char *href_start = pos + 6;
+            char *href_end = strchr(href_start, '"');
+            if (!href_end) continue;
+
+            size_t href_len = href_end - href_start;
+            char *href = malloc(href_len + 1);
+            if (!href) {
+                pos = href_end;
+                continue;
+            }
+            memcpy(href, href_start, href_len);
+            href[href_len] = '\0';
+
+            char *ver_start = href + strlen(name) + 1;
+
+            if (is_version_char(*ver_start)) {
+                char ver[256];
+                size_t ver_len = 0;
+                char *p = ver_start;
+
+                while (*p && is_version_char(*p) && ver_len < 255) {
+                    ver[ver_len++] = *p++;
+                }
+                ver[ver_len] = '\0';
+
+                while (ver_len > 0 && ver[ver_len - 1] == '.') {
+                    ver[--ver_len] = '\0';
+                }
+
+                if (ver_len > 0) {
+                    const char *ext = NULL;
+                    if (strstr(href, ".tar.xz")) ext = ".tar.xz";
+                    else if (strstr(href, ".tar.bz2")) ext = ".tar.bz2";
+                    else if (strstr(href, ".tar.gz")) ext = ".tar.gz";
+                    else if (strstr(href, ".tar")) ext = ".tar";
+
+                    if (ext) {
+                        if (latest[0] == '\0' || compare_versions(ver, latest) > 0) {
+                            memcpy(latest, ver, ver_len + 1);
+                            strncpy(latest_ext, ext, sizeof(latest_ext) - 1);
+                            latest_ext[sizeof(latest_ext) - 1] = '\0';
+                        }
+                    }
+                }
+            }
+
+            free(href);
+            pos = href_end;
+        }
+    } else if (strstr(list_url, "github.com/releases")) {
+        char *pos = content;
+        while ((pos = strstr(pos, "/releases/tag/")) != NULL) {
+            pos += 14;
+
+            if (*pos == 'v') pos++;
+
+            char ver[256];
+            size_t ver_len = 0;
+
+            while (*pos && *pos != '"' && *pos != '\'' && *pos != '/' && ver_len < 255) {
+                ver[ver_len++] = *pos++;
+            }
+            ver[ver_len] = '\0';
+
+            if (ver_len > 0 && !strstr(ver, "alpha") &&
+                !strstr(ver, "beta") && !strstr(ver, "rc") && !strstr(ver, "pre")) {
+                if (latest[0] == '\0' || compare_versions(ver, latest) > 0) {
+                    memcpy(latest, ver, ver_len + 1);
+                    strcpy(latest_ext, ".tar.gz");
+                }
+            }
+        }
+    }
+
+    free(content);
+    unlink(list_file);
+
+    if (latest[0] == '\0') {
+        fprintf(stderr, "[upac] Could not resolve latest version for %s\n", name);
+        return -1;
+    }
+
+    printf("[upac] Resolved version: %s (ext: %s)\n", latest, latest_ext);
+    memcpy(resolved_version, latest, strlen(latest) + 1);
+    memcpy(resolved_ext, latest_ext, strlen(latest_ext) + 1);
+
+    return 0;
 }
 
 Package *upac_parse_build_file(const char *path) {
@@ -40,7 +266,6 @@ Package *upac_parse_build_file(const char *path) {
     while (fgets(line, sizeof(line), fp)) {
         line[strcspn(line, "\n")] = '\0';
 
-        // Check if we reached script section (build() or install())
         if (!in_script) {
             if (strncmp(line, "build()", 7) == 0 || strncmp(line, "install()", 9) == 0) {
                 in_script = 1;
@@ -50,7 +275,7 @@ Package *upac_parse_build_file(const char *path) {
         if (in_script) {
             size_t len = strlen(line);
             if (script_pos + len + 2 < sizeof(pkg->build_script)) {
-                strcpy(pkg->build_script + script_pos, line);
+                memcpy(pkg->build_script + script_pos, line, len);
                 script_pos += len;
                 pkg->build_script[script_pos++] = '\n';
                 pkg->build_script[script_pos] = '\0';
@@ -58,7 +283,6 @@ Package *upac_parse_build_file(const char *path) {
             continue;
         }
 
-        // Parse key=value lines before script section
         char *eq = strchr(line, '=');
         if (!eq) continue;
 
@@ -67,26 +291,41 @@ Package *upac_parse_build_file(const char *path) {
         char *value = strip_quotes(eq + 1);
 
         if (strcmp(key, "NAME") == 0) {
-            strncpy(pkg->name, value, sizeof(pkg->name) - 1);
+            size_t len = strlen(value);
+            if (len >= sizeof(pkg->name)) len = sizeof(pkg->name) - 1;
+            memcpy(pkg->name, value, len);
+            pkg->name[len] = '\0';
         } else if (strcmp(key, "VERSION") == 0) {
-            strncpy(pkg->version, value, sizeof(pkg->version) - 1);
+            size_t len = strlen(value);
+            if (len >= sizeof(pkg->version)) len = sizeof(pkg->version) - 1;
+            memcpy(pkg->version, value, len);
+            pkg->version[len] = '\0';
         } else if (strcmp(key, "REVISION") == 0) {
             pkg->revision = atoi(value);
         } else if (strcmp(key, "URL") == 0) {
             if (strcmp(value, "") != 0) {
-                strncpy(pkg->url, value, sizeof(pkg->url) - 1);
+                size_t len = strlen(value);
+                if (len >= sizeof(pkg->url)) len = sizeof(pkg->url) - 1;
+                memcpy(pkg->url, value, len);
+                pkg->url[len] = '\0';
             }
         } else if (strcmp(key, "DEPENDS") == 0) {
             if (strcmp(value, "") != 0) {
                 char deps[1024];
-                strncpy(deps, value, sizeof(deps) - 1);
-                deps[sizeof(deps) - 1] = '\0';
+                size_t len = strlen(value);
+                if (len >= sizeof(deps)) len = sizeof(deps) - 1;
+                memcpy(deps, value, len);
+                deps[len] = '\0';
 
                 char *token = strtok(deps, " ");
                 while (token && pkg->dep_count < 16) {
                     token = strip_quotes(token);
-                    if (strlen(token) > 0) {
-                        strncpy(pkg->depends[pkg->dep_count++], token, 255);
+                    size_t tlen = strlen(token);
+                    if (tlen > 0) {
+                        if (tlen >= 256) tlen = 255;
+                        memcpy(pkg->depends[pkg->dep_count], token, tlen);
+                        pkg->depends[pkg->dep_count][tlen] = '\0';
+                        pkg->dep_count++;
                     }
                     token = strtok(NULL, " ");
                 }
@@ -115,26 +354,22 @@ int upac_fetch_source(Package *pkg, const char *dest_dir) {
         return 0;
     }
 
-    mkdir(dest_dir, 0755);
-
-    char expanded_url[2048];
-    char version_token[128];
-    snprintf(version_token, sizeof(version_token), "${VERSION}");
-
-    char *pos = strstr(pkg->url, version_token);
-    if (pos) {
-        size_t prefix_len = pos - pkg->url;
-        strncpy(expanded_url, pkg->url, prefix_len);
-        expanded_url[prefix_len] = '\0';
-        strcat(expanded_url, pkg->version);
-        strcat(expanded_url, pos + strlen(version_token));
-    } else {
-        strncpy(expanded_url, pkg->url, sizeof(expanded_url) - 1);
-        expanded_url[sizeof(expanded_url) - 1] = '\0';
+    if (strcmp(pkg->version, "latest") == 0) {
+        char resolved_version[256];
+        char resolved_ext[32];
+        if (resolve_latest_version(pkg->name, pkg->url, resolved_version, resolved_ext, sizeof(resolved_version)) != 0) {
+            return -1;
+        }
+        strncpy(pkg->version, resolved_version, sizeof(pkg->version) - 1);
+        pkg->version[sizeof(pkg->version) - 1] = '\0';
     }
 
-    char cmd[8192];
-    const char *filename = strrchr(expanded_url, '/');
+    char final_url[16384];
+    expand_url(pkg->url, pkg->version, final_url, sizeof(final_url));
+
+    mkdir(dest_dir, 0755);
+
+    const char *filename = strrchr(final_url, '/');
     filename = filename ? filename + 1 : "source.tar.gz";
 
     char dest_path[1024];
@@ -145,10 +380,10 @@ int upac_fetch_source(Package *pkg, const char *dest_dir) {
         return 0;
     }
 
-    printf("[upac] Downloading %s\n", expanded_url);
+    printf("[upac] Downloading %s\n", final_url);
 
-    // Use curl with -L to follow redirects (GitHub requires this)
-    snprintf(cmd, sizeof(cmd), "curl -fL -o '%s' '%s'", dest_path, expanded_url);
+    char cmd[32768];
+    snprintf(cmd, sizeof(cmd), "curl -fL -o '%s' '%s'", dest_path, final_url);
 
     if (system(cmd) != 0) {
         fprintf(stderr, "[upac] Failed to download source\n");
@@ -156,7 +391,6 @@ int upac_fetch_source(Package *pkg, const char *dest_dir) {
         return -1;
     }
 
-    // Verify downloaded file is not HTML error page
     FILE *fp = fopen(dest_path, "rb");
     if (fp) {
         char header[16];

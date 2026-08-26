@@ -2,11 +2,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
 #include <unistd.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <dirent.h>
 #include <stdarg.h>
+#include <ctype.h>
 #include "upac.h"
 
 #define REPO_CACHE_DIR UPAC_CACHE_DIR "/repo"
@@ -83,6 +85,38 @@ Package *upac_load_repo_package(const char *pkg_path) {
     return upac_parse_build_file(build_file);
 }
 
+static int levenshtein(const char *s1, const char *s2) {
+    size_t len1 = strlen(s1);
+    size_t len2 = strlen(s2);
+    
+    if (len1 > 255) len1 = 255;
+    if (len2 > 255) len2 = 255;
+
+    uint16_t v0[257] __attribute__((aligned(32)));
+    uint16_t v1[257] __attribute__((aligned(32)));
+    
+    for (size_t i = 0; i <= len2; i++) v0[i] = (uint16_t)i;
+    
+    for (size_t i = 0; i < len1; i++) {
+        v1[0] = (uint16_t)(i + 1);
+        unsigned char c1 = (unsigned char)tolower((unsigned char)s1[i]);
+        
+        for (size_t j = 0; j < len2; j++) {
+            size_t cost = (c1 == (unsigned char)tolower((unsigned char)s2[j])) ? 0 : 1;
+            
+            uint16_t del = v1[j] + 1;
+            uint16_t ins = v0[j + 1] + 1;
+            uint16_t sub = v0[j] + (uint16_t)cost;
+            
+            uint16_t min = del < ins ? del : ins;
+            v1[j + 1] = min < sub ? min : sub;
+        }
+        
+        __builtin_memcpy(v0, v1, (len2 + 1) * sizeof(uint16_t));
+    }
+    return v0[len2];
+}
+
 int upac_search_repo(const char *query) {
     if (access(REPO_CACHE_DIR, R_OK) != 0) {
         if (upac_update_db() != 0) return -1;
@@ -90,10 +124,49 @@ int upac_search_repo(const char *query) {
 
     printf("[upac] Searching repository for '%s':\n", query);
 
-    char cmd[1024];
-    snprintf(cmd, sizeof(cmd),
-             "find %s -name '*.build' | xargs grep -l '%s' 2>/dev/null | sed 's|%s/||;s|\\.build$||'",
-             REPO_CACHE_DIR, query, REPO_CACHE_DIR);
+    DIR *repo_dir = opendir(REPO_CACHE_DIR);
+    if (!repo_dir) {
+        fprintf(stderr, "[upac] Cannot open repository directory\n");
+        return -1;
+    }
 
-    return run_cmd("%s", cmd);
+    struct dirent *cat_entry;
+    int found = 0;
+
+    while ((cat_entry = readdir(repo_dir)) != NULL) {
+        if (cat_entry->d_name[0] == '.') continue;
+
+        char cat_path[1024];
+        snprintf(cat_path, sizeof(cat_path), "%s/%s", REPO_CACHE_DIR, cat_entry->d_name);
+
+        struct stat st;
+        if (stat(cat_path, &st) == 0 && S_ISDIR(st.st_mode)) {
+            DIR *pkg_dir = opendir(cat_path);
+            if (!pkg_dir) continue;
+
+            struct dirent *pkg_entry;
+            while ((pkg_entry = readdir(pkg_dir)) != NULL) {
+                size_t len = strlen(pkg_entry->d_name);
+                if (len < 6 || strcmp(pkg_entry->d_name + len - 6, ".build") != 0) continue;
+
+                char pkg_name[256];
+                memcpy(pkg_name, pkg_entry->d_name, len - 6);
+                pkg_name[len - 6] = '\0';
+
+                int dist = levenshtein(query, pkg_name);
+                int max_dist = (int)strlen(query) > 3 ? 2 : 1;
+
+                if (dist <= max_dist || strcasestr(pkg_name, query) != NULL) {
+                    printf("  %s/%s\n", cat_entry->d_name, pkg_name);
+                    found = 1;
+                }
+            }
+            closedir(pkg_dir);
+        }
+    }
+    closedir(repo_dir);
+
+    if (!found) printf("  (no matches)\n");
+
+    return 0;
 }

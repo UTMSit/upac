@@ -14,7 +14,8 @@ static void print_usage(void) {
     printf("  upac ogr:<category>/<package>   Install from official repo\n");
     printf("  upac local:<package>            Install from local build file\n");
     printf("  upac -r <package>               Remove package\n");
-    printf("  upac -s ogr|local <query>       Search packages\n");
+    printf("  upac -s ogr:<query>             Search official repo (fuzzy)\n");
+    printf("  upac -s local:<query>           Search local packages\n");
     printf("  upac -l                         List installed packages\n");
     printf("  upac -u                         Update package database\n");
     printf("  upac help                       Show this help\n");
@@ -48,21 +49,36 @@ int main(int argc, char **argv) {
         return upac_remove(argv[2]);
     }
 
-    if (strcmp(argv[1], "-s") == 0) {
-        if (argc < 4) {
-            fprintf(stderr, "upac: usage: upac -s ogr|local <query>\n");
+        if (strcmp(argv[1], "-s") == 0) {
+        if (argc < 3) {
+            fprintf(stderr, "upac: usage: upac -s ogr|local:<query>\n");
             return 1;
         }
-        if (strcmp(argv[2], "ogr") == 0) {
-            return upac_search_repo(argv[3]);
-        } else if (strcmp(argv[2], "local") == 0) {
-            return upac_search_local(argv[3]);
+        
+        char arg_copy[1024];
+        strncpy(arg_copy, argv[2], sizeof(arg_copy) - 1);
+        arg_copy[sizeof(arg_copy) - 1] = '\0';
+        
+        char *colon = strchr(arg_copy, ':');
+        if (!colon) {
+            fprintf(stderr, "upac: usage: upac -s ogr|local:<query>\n");
+            return 1;
+        }
+        
+        *colon = '\0';
+        char *source = arg_copy;
+        char *query = colon + 1;
+        
+        if (strcmp(source, "ogr") == 0) {
+            return upac_search_repo(query);
+        } else if (strcmp(source, "local") == 0) {
+            return upac_search_local(query);
         } else {
-            fprintf(stderr, "upac: invalid search source '%s'\n", argv[2]);
+            fprintf(stderr, "upac: invalid search source '%s'\n", source);
             return 1;
         }
     }
-
+   
     if (strcmp(argv[1], "-l") == 0) {
         return upac_list();
     }

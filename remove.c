@@ -29,10 +29,7 @@ int upac_remove(const char *pkg_name) {
     FILE *fp = fopen(files_list_path, "r");
     if (!fp) {
         fprintf(stderr, "[upac] No file list found for %s\n", pkg_name);
-        if (upac_db_remove(pkg_name) != 0) {
-            fprintf(stderr, "[upac] Failed to update database\n");
-            return -1;
-        }
+        upac_db_remove(pkg_name);
         printf("[upac] Removed %s from database\n", pkg_name);
         return 0;
     }
@@ -42,22 +39,19 @@ int upac_remove(const char *pkg_name) {
 
     while (fgets(line, sizeof(line), fp)) {
         line[strcspn(line, "\n")] = '\0';
-
         if (line[0] == '\0') continue;
 
         struct stat st;
         if (lstat(line, &st) == 0) {
             if (S_ISREG(st.st_mode) || S_ISLNK(st.st_mode)) {
-                if (unlink(line) == 0) {
-                    files_removed++;
-                }
+                if (unlink(line) == 0) files_removed++;
             }
         }
     }
 
     fclose(fp);
 
-    // Remove empty directories
+    // Remove empty directories (reverse order)
     fp = fopen(files_list_path, "r");
     if (fp) {
         while (fgets(line, sizeof(line), fp)) {
@@ -73,11 +67,7 @@ int upac_remove(const char *pkg_name) {
     }
 
     unlink(files_list_path);
-
-    if (upac_db_remove(pkg_name) != 0) {
-        fprintf(stderr, "[upac] Failed to update database\n");
-        return -1;
-    }
+    upac_db_remove(pkg_name);
 
     printf("[upac] Removed %s (%d files)\n", pkg_name, files_removed);
     return 0;

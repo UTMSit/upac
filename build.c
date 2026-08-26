@@ -11,11 +11,19 @@
 static char *strip_quotes(char *str) {
     if (!str) return str;
 
+    size_t len = strlen(str);
+    if (len == 0) return str;
+
     char *start = str;
-    char *end = str + strlen(str) - 1;
+    char *end = str + len - 1;
 
     while (*start == '"' || *start == '\'') start++;
     while (end > start && (*end == '"' || *end == '\'')) end--;
+
+    if (end < start) {
+        *start = '\0';
+        return start;
+    }
 
     *(end + 1) = '\0';
     return start;
@@ -348,6 +356,18 @@ void upac_free_package(Package *pkg) {
     if (pkg) free(pkg);
 }
 
+static int exec_cmd(const char *file, char *const argv[]) {
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        execvp(file, argv);
+        _exit(127);
+    }
+    int status;
+    waitpid(pid, &status, 0);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
 int upac_fetch_source(Package *pkg, const char *dest_dir) {
     if (pkg->url[0] == '\0') {
         printf("[upac] No URL specified, skipping download\n");
@@ -382,10 +402,11 @@ int upac_fetch_source(Package *pkg, const char *dest_dir) {
 
     printf("[upac] Downloading %s\n", final_url);
 
-    char cmd[32768];
-    snprintf(cmd, sizeof(cmd), "curl -fL -o '%s' '%s'", dest_path, final_url);
+    char *curl_argv[] = {
+        "curl", "-fL", "-o", dest_path, final_url, NULL
+    };
 
-    if (system(cmd) != 0) {
+    if (exec_cmd("curl", curl_argv) != 0) {
         fprintf(stderr, "[upac] Failed to download source\n");
         unlink(dest_path);
         return -1;
@@ -407,23 +428,30 @@ int upac_fetch_source(Package *pkg, const char *dest_dir) {
 
     printf("[upac] Extracting %s\n", filename);
 
-    const char *ext = strrchr(filename, '.');
-    if (ext && strcmp(ext, ".zip") == 0) {
-        snprintf(cmd, sizeof(cmd), "unzip -q -o '%s' -d '%s'", dest_path, dest_dir);
+    char *tar_argv[] = { "tar", NULL, dest_path, "-C", dest_dir, NULL };
+    char *unzip_argv[] = { "unzip", "-q", "-o", dest_path, "-d", dest_dir, NULL };
+    int ret = -1;
+
+    if (strstr(filename, ".zip") != NULL) {
+        ret = exec_cmd("unzip", unzip_argv);
     } else if (strstr(filename, ".tar.xz") != NULL) {
-        snprintf(cmd, sizeof(cmd), "tar -xJf '%s' -C '%s'", dest_path, dest_dir);
+        tar_argv[1] = "-xJf";
+        ret = exec_cmd("tar", tar_argv);
     } else if (strstr(filename, ".tar.bz2") != NULL || strstr(filename, ".tbz2") != NULL) {
-        snprintf(cmd, sizeof(cmd), "tar -xjf '%s' -C '%s'", dest_path, dest_dir);
+        tar_argv[1] = "-xjf";
+        ret = exec_cmd("tar", tar_argv);
     } else if (strstr(filename, ".tar.gz") != NULL || strstr(filename, ".tgz") != NULL) {
-        snprintf(cmd, sizeof(cmd), "tar -xzf '%s' -C '%s'", dest_path, dest_dir);
+        tar_argv[1] = "-xzf";
+        ret = exec_cmd("tar", tar_argv);
     } else if (strstr(filename, ".tar") != NULL) {
-        snprintf(cmd, sizeof(cmd), "tar -xf '%s' -C '%s'", dest_path, dest_dir);
+        tar_argv[1] = "-xf";
+        ret = exec_cmd("tar", tar_argv);
     } else {
         fprintf(stderr, "[upac] Unknown archive format: %s\n", filename);
         return -1;
     }
 
-    if (system(cmd) != 0) {
+    if (ret != 0) {
         fprintf(stderr, "[upac] Failed to extract source\n");
         return -1;
     }

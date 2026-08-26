@@ -117,9 +117,7 @@ int upac_install_package(Package *pkg, const char *install_dir) {
 
     char rm_cmd[2048];
     snprintf(rm_cmd, sizeof(rm_cmd), "rm -rf '%s' '%s'", build_dir, staging_dir);
-    if (system(rm_cmd) != 0) {
-        fprintf(stderr, "[upac] Warning: failed to clean build/staging dirs\n");
-    }
+    system(rm_cmd);
 
     mkdir_p(build_dir);
     mkdir_p(staging_dir);
@@ -180,52 +178,22 @@ int upac_install_package(Package *pkg, const char *install_dir) {
     char files_list_path[768];
     snprintf(files_list_path, sizeof(files_list_path), UPAC_FILES_DIR "/%s", pkg->name);
 
-    // Create timestamp before installation
-    char timestamp_path[512];
-    snprintf(timestamp_path, sizeof(timestamp_path), "/tmp/upac-install-%s", pkg->name);
-
-    char touch_cmd[1024];
-    snprintf(touch_cmd, sizeof(touch_cmd), "touch '%s'", timestamp_path);
-    if (system(touch_cmd) != 0) {
-        fprintf(stderr, "[upac] Warning: failed to create timestamp\n");
-    }
-
     printf("[upac] Installing %s-%s to %s\n", pkg->name, pkg->version, install_dir);
 
-    if (upac_copy_tree(staging_dir, install_dir, NULL) != 0) {
-        fprintf(stderr, "[upac] Failed to copy files\n");
-        return -1;
-    }
-
-    // Find newly installed files using timestamp
     FILE *file_list = fopen(files_list_path, "w");
     if (!file_list) {
         fprintf(stderr, "[upac] Cannot create file list: %s\n", files_list_path);
         return -1;
     }
 
-    char find_cmd[4096];
-    snprintf(find_cmd, sizeof(find_cmd),
-             "find /bin /usr/bin /sbin /usr/sbin /lib /usr/lib /lib64 /usr/lib64 /etc /var -newer '%s' -type f -o -newer '%s' -type l 2>/dev/null",
-             timestamp_path, timestamp_path);
-
-    FILE *find_fp = popen(find_cmd, "r");
-    if (find_fp) {
-        char line[1024];
-        while (fgets(line, sizeof(line), find_fp)) {
-            fprintf(file_list, "%s", line);
-        }
-        pclose(find_fp);
+    if (upac_copy_tree(staging_dir, install_dir, file_list) != 0) {
+        fprintf(stderr, "[upac] Failed to copy files\n");
+        fclose(file_list);
+        unlink(files_list_path);
+        return -1;
     }
 
     fclose(file_list);
-
-    // Remove timestamp
-    char rm_timestamp_cmd[1024];
-    snprintf(rm_timestamp_cmd, sizeof(rm_timestamp_cmd), "rm -f '%s'", timestamp_path);
-    if (system(rm_timestamp_cmd) != 0) {
-        fprintf(stderr, "[upac] Warning: failed to remove timestamp\n");
-    }
 
     InstalledPackage installed;
     snprintf(installed.name, sizeof(installed.name), "%s", pkg->name);

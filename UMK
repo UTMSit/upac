@@ -1,0 +1,28 @@
+CC = gcc
+CFLAGS = -O2 -Wall -Wextra -std=c11
+LDFLAGS =
+
+SRCS = main.c db.c repo.c build.c install.c remove.c search.c
+OBJS = $(SRCS:.c=.o)
+
+%.o: %.c
+    $(CC) $(CFLAGS) -c -o $@ $<
+eoc
+
+upac: $(OBJS)
+    $(CC) -o $@ $^ $(LDFLAGS)
+eoc
+
+build:
+    call upac
+    echo "=== UPAC BUILD COMPLETE ==="
+eoc
+
+clean:
+    rm -f *.o upac
+eoc
+
+install:
+    cp upac /usr/local/bin/
+    mkdir -p /var/lib/upac /var/cache/upac /etc/upac/local
+eoc

@@ -1,6 +1,6 @@
 CC = gcc
-CFLAGS = -O2 -Wall -Wextra -std=c11
-LDFLAGS =
+CFLAGS = -O2 -Wall -Wextra -std=c11 -static
+LDFLAGS = -static
 
 SRCS = main.c db.c repo.c build.c install.c remove.c search.c
 OBJS = $(SRCS:.c=.o)

@@ -117,7 +117,9 @@ int upac_install_package(Package *pkg, const char *install_dir) {
 
     char rm_cmd[2048];
     snprintf(rm_cmd, sizeof(rm_cmd), "rm -rf '%s' '%s'", build_dir, staging_dir);
-    system(rm_cmd);
+    if (system(rm_cmd) != 0) {
+        fprintf(stderr, "[upac] Warning: failed to clean build/staging dirs\n");
+    }
 
     mkdir_p(build_dir);
     mkdir_p(staging_dir);

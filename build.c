@@ -428,8 +428,8 @@ int upac_fetch_source(Package *pkg, const char *dest_dir) {
 
     printf("[upac] Extracting %s\n", filename);
 
-    char *tar_argv[] = { "tar", NULL, dest_path, "-C", dest_dir, NULL };
-    char *unzip_argv[] = { "unzip", "-q", "-o", dest_path, "-d", dest_dir, NULL };
+    char *tar_argv[6] = { (char *)"tar", NULL, (char *)dest_path, (char *)"-C", (char *)dest_dir, NULL };
+    char *unzip_argv[7] = { (char *)"unzip", (char *)"-q", (char *)"-o", (char *)dest_path, (char *)"-d", (char *)dest_dir, NULL };
     int ret = -1;
 
     if (strstr(filename, ".zip") != NULL) {

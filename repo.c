@@ -11,8 +11,6 @@
 #include <ctype.h>
 #include "upac.h"
 
-#define REPO_CACHE_DIR UPAC_CACHE_DIR "/repo"
-
 static int run_cmd(const char *fmt, ...) {
     char cmd[2048];
     va_list args;
@@ -47,10 +45,10 @@ int mkdir_p(const char *path) {
 
 int upac_update_db(void) {
     mkdir_p(UPAC_CACHE_DIR);
-    mkdir_p(REPO_CACHE_DIR);
+    mkdir_p(UPAC_REPO_CACHE_DIR);
 
     if (run_cmd("git clone --depth 1 %s %s 2>/dev/null || git -C %s pull",
-                UPAC_REPO_URL, REPO_CACHE_DIR, REPO_CACHE_DIR) != 0) {
+                UPAC_REPO_URL, UPAC_REPO_CACHE_DIR, UPAC_REPO_CACHE_DIR) != 0) {
         fprintf(stderr, "[upac] Failed to update repository\n");
         return -1;
     }
@@ -71,12 +69,12 @@ static char *find_build_file(const char *repo_dir, const char *pkg_path) {
 }
 
 Package *upac_load_repo_package(const char *pkg_path) {
-    if (access(REPO_CACHE_DIR, R_OK) != 0) {
+    if (access(UPAC_REPO_CACHE_DIR, R_OK) != 0) {
         printf("[upac] Repository not cached, updating...\n");
         if (upac_update_db() != 0) return NULL;
     }
 
-    char *build_file = find_build_file(REPO_CACHE_DIR, pkg_path);
+    char *build_file = find_build_file(UPAC_REPO_CACHE_DIR, pkg_path);
     if (!build_file) {
         fprintf(stderr, "[upac] Package '%s' not found in repository\n", pkg_path);
         return NULL;
@@ -88,43 +86,43 @@ Package *upac_load_repo_package(const char *pkg_path) {
 static int levenshtein(const char *s1, const char *s2) {
     size_t len1 = strlen(s1);
     size_t len2 = strlen(s2);
-    
+
     if (len1 > 255) len1 = 255;
     if (len2 > 255) len2 = 255;
 
     uint16_t v0[257] __attribute__((aligned(32)));
     uint16_t v1[257] __attribute__((aligned(32)));
-    
+
     for (size_t i = 0; i <= len2; i++) v0[i] = (uint16_t)i;
-    
+
     for (size_t i = 0; i < len1; i++) {
         v1[0] = (uint16_t)(i + 1);
         unsigned char c1 = (unsigned char)tolower((unsigned char)s1[i]);
-        
+
         for (size_t j = 0; j < len2; j++) {
             size_t cost = (c1 == (unsigned char)tolower((unsigned char)s2[j])) ? 0 : 1;
-            
+
             uint16_t del = v1[j] + 1;
             uint16_t ins = v0[j + 1] + 1;
             uint16_t sub = v0[j] + (uint16_t)cost;
-            
+
             uint16_t min = del < ins ? del : ins;
             v1[j + 1] = min < sub ? min : sub;
         }
-        
+
         __builtin_memcpy(v0, v1, (len2 + 1) * sizeof(uint16_t));
     }
     return v0[len2];
 }
 
 int upac_search_repo(const char *query) {
-    if (access(REPO_CACHE_DIR, R_OK) != 0) {
+    if (access(UPAC_REPO_CACHE_DIR, R_OK) != 0) {
         if (upac_update_db() != 0) return -1;
     }
 
     printf("[upac] Searching repository for '%s':\n", query);
 
-    DIR *repo_dir = opendir(REPO_CACHE_DIR);
+    DIR *repo_dir = opendir(UPAC_REPO_CACHE_DIR);
     if (!repo_dir) {
         fprintf(stderr, "[upac] Cannot open repository directory\n");
         return -1;
@@ -137,7 +135,7 @@ int upac_search_repo(const char *query) {
         if (cat_entry->d_name[0] == '.') continue;
 
         char cat_path[1024];
-        snprintf(cat_path, sizeof(cat_path), "%s/%s", REPO_CACHE_DIR, cat_entry->d_name);
+        snprintf(cat_path, sizeof(cat_path), "%s/%s", UPAC_REPO_CACHE_DIR, cat_entry->d_name);
 
         struct stat st;
         if (stat(cat_path, &st) == 0 && S_ISDIR(st.st_mode)) {

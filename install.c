@@ -11,30 +11,83 @@
 
 int upac_resolve_deps(Package *pkg) {
     for (int i = 0; i < pkg->dep_count; i++) {
-        if (pkg->depends[i][0] == '\0') continue;
+        Dependency *dep = &pkg->depends[i];
+        if (dep->name[0] == '\0') continue;
 
         InstalledPackage installed;
-        if (upac_db_find(pkg->depends[i], &installed) != 0) {
-            printf("[upac] Dependency not installed: %s\n", pkg->depends[i]);
+        int found = (upac_db_find(dep->name, &installed) == 0);
 
-            char dep_path[512];
-            snprintf(dep_path, sizeof(dep_path), "core/%s", pkg->depends[i]);
-
-            Package *dep = upac_load_repo_package(dep_path);
-            if (!dep) {
-                fprintf(stderr, "[upac] Cannot find dependency: %s\n", pkg->depends[i]);
-                return -1;
+        if (found && dep->version[0] != '\0') {
+            if (version_satisfies(installed.version, dep->version, dep->op)) {
+                continue;
             }
-
-            if (upac_install_package(dep, "/") != 0) {
-                upac_free_package(dep);
-                return -1;
-            }
-
-            upac_free_package(dep);
+            printf("[upac] Dependency %s requires %s%s, installed %s\n",
+                   dep->name, dep->op, dep->version, installed.version);
         }
+
+        if (!found) {
+            printf("[upac] Dependency not installed: %s\n", dep->name);
+        } else {
+            printf("[upac] Dependency %s version mismatch, reinstalling\n", dep->name);
+        }
+
+        char dep_path[512];
+        snprintf(dep_path, sizeof(dep_path), "core/%s", dep->name);
+
+        Package *deppkg = upac_load_repo_package(dep_path);
+        if (!deppkg) {
+            fprintf(stderr, "[upac] Cannot find dependency: %s\n", dep->name);
+            return -1;
+        }
+
+        if (upac_install_package(deppkg, "/") != 0) {
+            upac_free_package(deppkg);
+            return -1;
+        }
+
+        upac_free_package(deppkg);
     }
     return 0;
+}
+
+const char *upac_find_file_owner(const char *filepath) {
+    static char owner_name[256];
+    owner_name[0] = '\0';
+
+    DIR *dir = opendir(UPAC_FILES_DIR);
+    if (!dir) return NULL;
+
+    struct dirent *entry;
+    while ((entry = readdir(dir)) != NULL) {
+        if (entry->d_name[0] == '.') continue;
+
+        char list_path[1024];
+        snprintf(list_path, sizeof(list_path), "%s/%s", UPAC_FILES_DIR, entry->d_name);
+
+        FILE *fp = fopen(list_path, "r");
+        if (!fp) continue;
+
+        char line[1024];
+        int found = 0;
+        while (fgets(line, sizeof(line), fp)) {
+            line[strcspn(line, "\n")] = '\0';
+            if (strcmp(line, filepath) == 0) {
+                found = 1;
+                break;
+            }
+        }
+        fclose(fp);
+
+        if (found) {
+            strncpy(owner_name, entry->d_name, sizeof(owner_name) - 1);
+            owner_name[sizeof(owner_name) - 1] = '\0';
+            closedir(dir);
+            return owner_name;
+        }
+    }
+
+    closedir(dir);
+    return NULL;
 }
 
 int upac_copy_tree(const char *src, const char *dst, FILE *file_list) {
@@ -59,6 +112,22 @@ int upac_copy_tree(const char *src, const char *dst, FILE *file_list) {
             mkdir(dst_path, st.st_mode & 07777);
             upac_copy_tree(src_path, dst_path, file_list);
         } else if (S_ISREG(st.st_mode)) {
+            struct stat dst_st;
+            if (lstat(dst_path, &dst_st) == 0) {
+                const char *owner = upac_find_file_owner(dst_path);
+                if (owner && owner[0] != '\0') {
+                    char current_pkg[256];
+                    char *slash = strrchr((char *)file_list, '/');
+                    if (slash) {
+                        strncpy(current_pkg, slash + 1, sizeof(current_pkg) - 1);
+                        current_pkg[sizeof(current_pkg) - 1] = '\0';
+                    }
+                    if (!owner || strcmp(owner, current_pkg) != 0) {
+                        fprintf(stderr, "[upac] Conflict: %s owned by %s\n", dst_path, owner);
+                    }
+                }
+            }
+
             FILE *in = fopen(src_path, "rb");
             FILE *out = fopen(dst_path, "wb");
 
@@ -82,6 +151,22 @@ int upac_copy_tree(const char *src, const char *dst, FILE *file_list) {
             ssize_t len = readlink(src_path, link_target, sizeof(link_target) - 1);
             if (len > 0) {
                 link_target[len] = '\0';
+                struct stat dst_st;
+                if (lstat(dst_path, &dst_st) == 0) {
+                    const char *owner = upac_find_file_owner(dst_path);
+                    if (owner && owner[0] != '\0') {
+                        char current_pkg[256];
+                        char *slash = strrchr((char *)file_list, '/');
+                        if (slash) {
+                            strncpy(current_pkg, slash + 1, sizeof(current_pkg) - 1);
+                            current_pkg[sizeof(current_pkg) - 1] = '\0';
+                        }
+                        if (!owner || strcmp(owner, current_pkg) != 0) {
+                            fprintf(stderr, "[upac] Conflict: %s owned by %s\n", dst_path, owner);
+                        }
+                    }
+                    unlink(dst_path);
+                }
                 if (symlink(link_target, dst_path) != 0) {
                     fprintf(stderr, "[upac] Warning: cannot create symlink %s\n", dst_path);
                 }

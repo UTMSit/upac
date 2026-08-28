@@ -14,6 +14,7 @@ static void print_usage(void) {
     printf("  upac ogr:<category>/<package>   Install from official repo\n");
     printf("  upac local:<package>            Install from local build file\n");
     printf("  upac -r <package>               Remove package\n");
+    printf("  upac -U [package]               Update all or specific package\n");
     printf("  upac -s ogr:<query>             Search official repo (fuzzy)\n");
     printf("  upac -s local:<query>           Search local packages\n");
     printf("  upac -l                         List installed packages\n");
@@ -49,26 +50,32 @@ int main(int argc, char **argv) {
         return upac_remove(argv[2]);
     }
 
-        if (strcmp(argv[1], "-s") == 0) {
+    if (strcmp(argv[1], "-U") == 0) {
+        if (check_root() != 0) return 1;
+        const char *pkg_name = (argc >= 3) ? argv[2] : NULL;
+        return upac_update(pkg_name);
+    }
+
+    if (strcmp(argv[1], "-s") == 0) {
         if (argc < 3) {
             fprintf(stderr, "upac: usage: upac -s ogr|local:<query>\n");
             return 1;
         }
-        
+
         char arg_copy[1024];
         strncpy(arg_copy, argv[2], sizeof(arg_copy) - 1);
         arg_copy[sizeof(arg_copy) - 1] = '\0';
-        
+
         char *colon = strchr(arg_copy, ':');
         if (!colon) {
             fprintf(stderr, "upac: usage: upac -s ogr|local:<query>\n");
             return 1;
         }
-        
+
         *colon = '\0';
         char *source = arg_copy;
         char *query = colon + 1;
-        
+
         if (strcmp(source, "ogr") == 0) {
             return upac_search_repo(query);
         } else if (strcmp(source, "local") == 0) {
@@ -78,7 +85,7 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
-   
+
     if (strcmp(argv[1], "-l") == 0) {
         return upac_list();
     }

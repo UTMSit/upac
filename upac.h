@@ -5,9 +5,15 @@
 
 typedef struct {
     char name[256];
+    char op[4];
+    char version[64];
+} Dependency;
+
+typedef struct {
+    char name[256];
     char version[64];
     int revision;
-    char depends[16][256];
+    Dependency depends[16];
     int dep_count;
     char url[512];
     char build_script[4096];
@@ -27,6 +33,7 @@ int upac_search_repo(const char *query);
 int upac_search_local(const char *query);
 int upac_list(void);
 int upac_update_db(void);
+int upac_update(const char *pkg_name);
 
 Package *upac_parse_build_file(const char *path);
 void upac_free_package(Package *pkg);
@@ -47,5 +54,9 @@ int upac_install_package(Package *pkg, const char *install_dir);
 int mkdir_p(const char *path);
 int upac_copy_tree(const char *src, const char *dst, FILE *file_list);
 int upac_remove_files(const char *pkg_name);
+
+int compare_versions(const char *v1, const char *v2);
+int version_satisfies(const char *installed, const char *required, const char *op);
+const char *upac_find_file_owner(const char *filepath);
 
 #endif

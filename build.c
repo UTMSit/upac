@@ -50,7 +50,7 @@ static void expand_url(const char *src, const char *version, char *dst, size_t d
     *dst = '\0';
 }
 
-static int compare_versions(const char *v1, const char *v2) {
+int compare_versions(const char *v1, const char *v2) {
     char *v1_copy = strdup(v1);
     char *v2_copy = strdup(v2);
 
@@ -75,6 +75,45 @@ static int compare_versions(const char *v1, const char *v2) {
     free(v1_save);
     free(v2_save);
     return result;
+}
+
+int version_satisfies(const char *installed, const char *required, const char *op) {
+    if (!op || op[0] == '\0' || strcmp(op, "=") == 0) {
+        return compare_versions(installed, required) == 0;
+    }
+    if (strcmp(op, ">=") == 0) {
+        return compare_versions(installed, required) >= 0;
+    }
+    if (strcmp(op, "<=") == 0) {
+        return compare_versions(installed, required) <= 0;
+    }
+    if (strcmp(op, ">") == 0) {
+        return compare_versions(installed, required) > 0;
+    }
+    if (strcmp(op, "<") == 0) {
+        return compare_versions(installed, required) < 0;
+    }
+    if (strcmp(op, "!=") == 0) {
+        return compare_versions(installed, required) != 0;
+    }
+    if (strcmp(op, "~") == 0) {
+        if (compare_versions(installed, required) < 0) return 0;
+
+        char req_major[64];
+        const char *dot = strchr(required, '.');
+        if (!dot) return compare_versions(installed, required) == 0;
+
+        size_t mlen = (size_t)(dot - required);
+        if (mlen >= sizeof(req_major)) mlen = sizeof(req_major) - 1;
+        memcpy(req_major, required, mlen);
+        req_major[mlen] = '\0';
+
+        char next_major[64];
+        int m = atoi(req_major);
+        snprintf(next_major, sizeof(next_major), "%d", m + 1);
+        return compare_versions(installed, next_major) < 0;
+    }
+    return compare_versions(installed, required) == 0;
 }
 
 static int is_version_char(char c) {
@@ -254,6 +293,48 @@ static int resolve_latest_version(const char *name, const char *url_template, ch
     return 0;
 }
 
+static void parse_dep_string(const char *raw, Dependency *dep) {
+    memset(dep, 0, sizeof(Dependency));
+
+    char buf[320];
+    strncpy(buf, raw, sizeof(buf) - 1);
+    buf[sizeof(buf) - 1] = '\0';
+
+    const char *ops[] = {">=", "<=", "!=", ">", "<", "=", "~"};
+    int oplen[] = {2, 2, 2, 1, 1, 1, 1};
+    int found_op = -1;
+    char *op_pos = NULL;
+
+    for (int i = 0; i < 7; i++) {
+        char *p = strstr(buf, ops[i]);
+        if (p) {
+            if (!op_pos || p < op_pos) {
+                op_pos = p;
+                found_op = i;
+            }
+        }
+    }
+
+    if (op_pos) {
+        size_t nlen = (size_t)(op_pos - buf);
+        if (nlen >= sizeof(dep->name)) nlen = sizeof(dep->name) - 1;
+        memcpy(dep->name, buf, nlen);
+        dep->name[nlen] = '\0';
+
+        strncpy(dep->op, ops[found_op], oplen[found_op]);
+        dep->op[oplen[found_op]] = '\0';
+
+        char *vstart = op_pos + oplen[found_op];
+        strncpy(dep->version, vstart, sizeof(dep->version) - 1);
+        dep->version[sizeof(dep->version) - 1] = '\0';
+    } else {
+        size_t len = strlen(buf);
+        if (len >= sizeof(dep->name)) len = sizeof(dep->name) - 1;
+        memcpy(dep->name, buf, len);
+        dep->name[len] = '\0';
+    }
+}
+
 Package *upac_parse_build_file(const char *path) {
     FILE *fp = fopen(path, "r");
     if (!fp) {
@@ -319,7 +400,7 @@ Package *upac_parse_build_file(const char *path) {
             }
         } else if (strcmp(key, "DEPENDS") == 0) {
             if (strcmp(value, "") != 0) {
-                char deps[1024];
+                char deps[2048];
                 size_t len = strlen(value);
                 if (len >= sizeof(deps)) len = sizeof(deps) - 1;
                 memcpy(deps, value, len);
@@ -330,10 +411,10 @@ Package *upac_parse_build_file(const char *path) {
                     token = strip_quotes(token);
                     size_t tlen = strlen(token);
                     if (tlen > 0) {
-                        if (tlen >= 256) tlen = 255;
-                        memcpy(pkg->depends[pkg->dep_count], token, tlen);
-                        pkg->depends[pkg->dep_count][tlen] = '\0';
-                        pkg->dep_count++;
+                        parse_dep_string(token, &pkg->depends[pkg->dep_count]);
+                        if (pkg->depends[pkg->dep_count].name[0] != '\0') {
+                            pkg->dep_count++;
+                        }
                     }
                     token = strtok(NULL, " ");
                 }

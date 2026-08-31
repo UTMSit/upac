@@ -8,6 +8,14 @@
 #include <ctype.h>
 #include "upac.h"
 
+int is_valid_pkg_name(const char *name) {
+    if (!name || !*name) return 0;
+    for (const char *p = name; *p; p++) {
+        if (!isalnum(*p) && *p != '-' && *p != '_') return 0;
+    }
+    return 1;
+}
+
 static char *strip_quotes(char *str) {
     if (!str) return str;
 
@@ -27,6 +35,15 @@ static char *strip_quotes(char *str) {
 
     *(end + 1) = '\0';
     return start;
+}
+
+static char *trim(char *str) {
+    if (!str) return str;
+    while (*str == ' ' || *str == '\t' || *str == '\r' || *str == '\n') str++;
+    char *end = str + strlen(str) - 1;
+    while (end > str && (*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n')) end--;
+    *(end + 1) = '\0';
+    return str;
 }
 
 static void expand_url(const char *src, const char *version, char *dst, size_t dst_size) {
@@ -157,6 +174,7 @@ static int resolve_latest_version(const char *name, const char *url_template, ch
     }
 
     printf("[upac] Fetching version list from %s\n", list_url);
+    fflush(stdout);
 
     char cmd[8192];
     snprintf(cmd, sizeof(cmd), "curl -fL -s -o '%s' '%s'", list_file, list_url);
@@ -321,6 +339,12 @@ static void parse_dep_string(const char *raw, Dependency *dep) {
         memcpy(dep->name, buf, nlen);
         dep->name[nlen] = '\0';
 
+        if (!is_valid_pkg_name(dep->name)) {
+            fprintf(stderr, "[upac] Invalid dependency name: %s\n", dep->name);
+            dep->name[0] = '\0';
+            return;
+        }
+
         strncpy(dep->op, ops[found_op], oplen[found_op]);
         dep->op[oplen[found_op]] = '\0';
 
@@ -332,6 +356,11 @@ static void parse_dep_string(const char *raw, Dependency *dep) {
         if (len >= sizeof(dep->name)) len = sizeof(dep->name) - 1;
         memcpy(dep->name, buf, len);
         dep->name[len] = '\0';
+
+        if (!is_valid_pkg_name(dep->name)) {
+            fprintf(stderr, "[upac] Invalid dependency name: %s\n", dep->name);
+            dep->name[0] = '\0';
+        }
     }
 }
 
@@ -356,7 +385,7 @@ Package *upac_parse_build_file(const char *path) {
         line[strcspn(line, "\n")] = '\0';
 
         if (!in_script) {
-            if (strncmp(line, "build()", 7) == 0 || strncmp(line, "install()", 9) == 0) {
+            if (strncmp(line, "build()", 7) == 0 || strncmp(line, "install()", 9) == 0 || strncmp(line, "upac_install()", 14) == 0) {
                 in_script = 1;
             }
         }
@@ -376,10 +405,16 @@ Package *upac_parse_build_file(const char *path) {
         if (!eq) continue;
 
         *eq = '\0';
-        char *key = strip_quotes(line);
-        char *value = strip_quotes(eq + 1);
+        char *key = trim(strip_quotes(line));
+        char *value = trim(strip_quotes(eq + 1));
 
         if (strcmp(key, "NAME") == 0) {
+            if (!is_valid_pkg_name(value)) {
+                fprintf(stderr, "[upac] Invalid package name: %s\n", value);
+                upac_free_package(pkg);
+                fclose(fp);
+                return NULL;
+            }
             size_t len = strlen(value);
             if (len >= sizeof(pkg->name)) len = sizeof(pkg->name) - 1;
             memcpy(pkg->name, value, len);
@@ -392,11 +427,13 @@ Package *upac_parse_build_file(const char *path) {
         } else if (strcmp(key, "REVISION") == 0) {
             pkg->revision = atoi(value);
         } else if (strcmp(key, "URL") == 0) {
+            fflush(stdout);
             if (strcmp(value, "") != 0) {
                 size_t len = strlen(value);
                 if (len >= sizeof(pkg->url)) len = sizeof(pkg->url) - 1;
                 memcpy(pkg->url, value, len);
                 pkg->url[len] = '\0';
+                fflush(stdout);
             }
         } else if (strcmp(key, "DEPENDS") == 0) {
             if (strcmp(value, "") != 0) {
@@ -408,7 +445,7 @@ Package *upac_parse_build_file(const char *path) {
 
                 char *token = strtok(deps, " ");
                 while (token && pkg->dep_count < 16) {
-                    token = strip_quotes(token);
+                    token = trim(strip_quotes(token));
                     size_t tlen = strlen(token);
                     if (tlen > 0) {
                         parse_dep_string(token, &pkg->depends[pkg->dep_count]);
@@ -449,24 +486,48 @@ static int exec_cmd(const char *file, char *const argv[]) {
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
+static void normalize_github_url(const char *src, char *dst, size_t dst_size) {
+    const char *archive_pos = strstr(src, "/archive/");
+    if (archive_pos && strstr(src, "github.com")) {
+        size_t prefix_len = archive_pos - src;
+        const char *ext = strrchr(archive_pos, '.');
+        if (ext) {
+            size_t total_len = prefix_len + strlen("/archive/HEAD") + strlen(ext);
+            if (total_len < dst_size - 1) {
+                memcpy(dst, src, prefix_len);
+                snprintf(dst + prefix_len, dst_size - prefix_len, "/archive/HEAD%s", ext);
+                return;
+            }
+        }
+    }
+    strncpy(dst, src, dst_size - 1);
+    dst[dst_size - 1] = '\0';
+}
+
 int upac_fetch_source(Package *pkg, const char *dest_dir) {
     if (pkg->url[0] == '\0') {
         printf("[upac] No URL specified, skipping download\n");
+        fflush(stdout);
         return 0;
     }
 
-    if (strcmp(pkg->version, "latest") == 0) {
+    if (strcmp(pkg->version, "latest") == 0 && strstr(pkg->url, "${VERSION}")) {
         char resolved_version[256];
         char resolved_ext[32];
         if (resolve_latest_version(pkg->name, pkg->url, resolved_version, resolved_ext, sizeof(resolved_version)) != 0) {
+            fprintf(stderr, "[upac] Failed to resolve latest version\n");
+            fflush(stderr);
             return -1;
         }
         strncpy(pkg->version, resolved_version, sizeof(pkg->version) - 1);
         pkg->version[sizeof(pkg->version) - 1] = '\0';
     }
 
+    char normalized_url[16384];
+    normalize_github_url(pkg->url, normalized_url, sizeof(normalized_url));
+
     char final_url[16384];
-    expand_url(pkg->url, pkg->version, final_url, sizeof(final_url));
+    expand_url(normalized_url, pkg->version, final_url, sizeof(final_url));
 
     mkdir(dest_dir, 0755);
 
@@ -478,10 +539,12 @@ int upac_fetch_source(Package *pkg, const char *dest_dir) {
 
     if (access(dest_path, R_OK) == 0) {
         printf("[upac] Source already downloaded: %s\n", filename);
+        fflush(stdout);
         return 0;
     }
 
     printf("[upac] Downloading %s\n", final_url);
+    fflush(stdout);
 
     char *curl_argv[] = {
         "curl", "-fL", "-o", dest_path, final_url, NULL
@@ -489,6 +552,7 @@ int upac_fetch_source(Package *pkg, const char *dest_dir) {
 
     if (exec_cmd("curl", curl_argv) != 0) {
         fprintf(stderr, "[upac] Failed to download source\n");
+        fflush(stderr);
         unlink(dest_path);
         return -1;
     }
@@ -502,12 +566,14 @@ int upac_fetch_source(Package *pkg, const char *dest_dir) {
 
         if (strstr(header, "<!DOCTYPE") || strstr(header, "<html")) {
             fprintf(stderr, "[upac] Downloaded file is HTML error page, not an archive\n");
+            fflush(stderr);
             unlink(dest_path);
             return -1;
         }
     }
 
     printf("[upac] Extracting %s\n", filename);
+    fflush(stdout);
 
     char *tar_argv[6] = { (char *)"tar", NULL, (char *)dest_path, (char *)"-C", (char *)dest_dir, NULL };
     char *unzip_argv[7] = { (char *)"unzip", (char *)"-q", (char *)"-o", (char *)dest_path, (char *)"-d", (char *)dest_dir, NULL };
@@ -529,11 +595,13 @@ int upac_fetch_source(Package *pkg, const char *dest_dir) {
         ret = exec_cmd("tar", tar_argv);
     } else {
         fprintf(stderr, "[upac] Unknown archive format: %s\n", filename);
+        fflush(stderr);
         return -1;
     }
 
     if (ret != 0) {
         fprintf(stderr, "[upac] Failed to extract source\n");
+        fflush(stderr);
         return -1;
     }
 

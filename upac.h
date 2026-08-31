@@ -2,6 +2,7 @@
 #define UPAC_H
 
 #include "config.h"
+#include <stdio.h>
 
 typedef struct {
     char name[256];
@@ -26,6 +27,16 @@ typedef struct {
     char install_path[512];
 } InstalledPackage;
 
+#define MAX_TX_NODES 256
+typedef struct {
+    char name[256];
+    char path[512];
+    int dep_indices[16];
+    int dep_count;
+    int visited;
+    int in_stack;
+} TxNode;
+
 int upac_install_repo(const char *pkg_path);
 int upac_install_local(const char *pkg_name);
 int upac_remove(const char *pkg_name);
@@ -45,18 +56,20 @@ int upac_db_remove(const char *name);
 int upac_db_find(const char *name, InstalledPackage *result);
 int upac_db_list_all(InstalledPackage **list, int *count);
 int upac_db_save(void);
+int upac_lock_db(void);
+void upac_unlock_db(int fd);
 
-int upac_resolve_deps(Package *pkg);
 int upac_fetch_source(Package *pkg, const char *dest_dir);
 int upac_build_package(Package *pkg, const char *build_dir);
+int upac_install_single_package(Package *pkg, const char *install_dir);
 int upac_install_package(Package *pkg, const char *install_dir);
 
 int mkdir_p(const char *path);
 int upac_copy_tree(const char *src, const char *dst, FILE *file_list);
-int upac_remove_files(const char *pkg_name);
 
 int compare_versions(const char *v1, const char *v2);
 int version_satisfies(const char *installed, const char *required, const char *op);
 const char *upac_find_file_owner(const char *filepath);
+int is_valid_pkg_name(const char *name);
 
 #endif

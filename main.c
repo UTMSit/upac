@@ -47,13 +47,13 @@ int main(int argc, char **argv) {
             return 1;
         }
         if (check_root() != 0) return 1;
-        return upac_remove(argv[2]);
+        return upac_remove(argv[2]) == 0 ? 0 : 1;
     }
 
     if (strcmp(argv[1], "-U") == 0) {
         if (check_root() != 0) return 1;
         const char *pkg_name = (argc >= 3) ? argv[2] : NULL;
-        return upac_update(pkg_name);
+        return upac_update(pkg_name) == 0 ? 0 : 1;
     }
 
     if (strcmp(argv[1], "-s") == 0) {
@@ -96,12 +96,12 @@ int main(int argc, char **argv) {
 
     if (strncmp(argv[1], "ogr:", 4) == 0) {
         if (check_root() != 0) return 1;
-        return upac_install_repo(argv[1] + 4);
+        return upac_install_repo(argv[1] + 4) == 0 ? 0 : 1;
     }
 
     if (strncmp(argv[1], "local:", 6) == 0) {
         if (check_root() != 0) return 1;
-        return upac_install_local(argv[1] + 6);
+        return upac_install_local(argv[1] + 6) == 0 ? 0 : 1;
     }
 
     fprintf(stderr, "upac: unknown command '%s'\n", argv[1]);

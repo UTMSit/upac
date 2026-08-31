@@ -5,19 +5,31 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <sys/file.h>
 #include "upac.h"
 
 static InstalledPackage *db_packages = NULL;
 static int db_count = 0;
 static int db_capacity = 0;
+static int db_initialized = 0;
 
 int upac_db_init(void) {
+    if (db_initialized) return 0;
+
     FILE *fp = fopen(UPAC_DB_PATH, "r");
     if (!fp) {
         if (errno == ENOENT) {
-            mkdir(UPAC_DB_PATH, 0755);
+            char dir[1024];
+            snprintf(dir, sizeof(dir), "%s", UPAC_DB_PATH);
+            char *slash = strrchr(dir, '/');
+            if (slash) {
+                *slash = '\0';
+                mkdir_p(dir);
+            }
             fp = fopen(UPAC_DB_PATH, "w");
             if (fp) fclose(fp);
+            db_initialized = 1;
             return 0;
         }
         perror("upac: cannot open database");
@@ -39,7 +51,36 @@ int upac_db_init(void) {
     }
 
     fclose(fp);
+    db_initialized = 1;
     return 0;
+}
+
+int upac_lock_db(void) {
+    char lock_path[1024];
+    snprintf(lock_path, sizeof(lock_path), "%s.lock", UPAC_DB_PATH);
+
+    char dir[1024];
+    snprintf(dir, sizeof(dir), "%s", lock_path);
+    char *slash = strrchr(dir, '/');
+    if (slash) {
+        *slash = '\0';
+        mkdir_p(dir);
+    }
+
+    int fd = open(lock_path, O_CREAT | O_RDWR, 0644);
+    if (fd < 0) return -1;
+    if (flock(fd, LOCK_EX) != 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+void upac_unlock_db(int fd) {
+    if (fd >= 0) {
+        flock(fd, LOCK_UN);
+        close(fd);
+    }
 }
 
 int upac_db_add(const InstalledPackage *pkg) {

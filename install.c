@@ -9,44 +9,102 @@
 #include <errno.h>
 #include "upac.h"
 
-int upac_resolve_deps(Package *pkg) {
+static int tx_count = 0;
+static int tx_order_count = 0;
+static TxNode tx_graph[MAX_TX_NODES];
+static int tx_order[MAX_TX_NODES];
+
+int add_to_tx_graph(const char *name, const char *path) {
+    for (int i = 0; i < tx_count; i++) {
+        if (strcmp(tx_graph[i].name, name) == 0) return i;
+    }
+    if (tx_count >= MAX_TX_NODES) {
+        fprintf(stderr, "[upac] Transaction graph overflow\n");
+        return -1;
+    }
+    int idx = tx_count++;
+    strncpy(tx_graph[idx].name, name, sizeof(tx_graph[idx].name) - 1);
+    tx_graph[idx].name[sizeof(tx_graph[idx].name) - 1] = '\0';
+
+    if (path) {
+        strncpy(tx_graph[idx].path, path, sizeof(tx_graph[idx].path) - 1);
+        tx_graph[idx].path[sizeof(tx_graph[idx].path) - 1] = '\0';
+    } else {
+        tx_graph[idx].path[0] = '\0';
+    }
+
+    tx_graph[idx].dep_count = 0;
+    tx_graph[idx].visited = 0;
+    tx_graph[idx].in_stack = 0;
+    return idx;
+}
+
+int build_tx_graph_from_pkg(Package *pkg, int *out_idx) {
+    int idx = add_to_tx_graph(pkg->name, NULL);
+    if (idx < 0) return -1;
+
+    if (tx_graph[idx].visited) {
+        *out_idx = idx;
+        return 0;
+    }
+
+    if (tx_graph[idx].in_stack) {
+        fprintf(stderr, "[upac] Circular dependency detected: %s\n", pkg->name);
+        return -1;
+    }
+
+    tx_graph[idx].in_stack = 1;
+
     for (int i = 0; i < pkg->dep_count; i++) {
         Dependency *dep = &pkg->depends[i];
         if (dep->name[0] == '\0') continue;
 
         InstalledPackage installed;
-        int found = (upac_db_find(dep->name, &installed) == 0);
-
-        if (found && dep->version[0] != '\0') {
+        if (upac_db_find(dep->name, &installed) == 0) {
             if (version_satisfies(installed.version, dep->version, dep->op)) {
                 continue;
             }
-            printf("[upac] Dependency %s requires %s%s, installed %s\n",
-                   dep->name, dep->op, dep->version, installed.version);
-        }
-
-        if (!found) {
-            printf("[upac] Dependency not installed: %s\n", dep->name);
-        } else {
-            printf("[upac] Dependency %s version mismatch, reinstalling\n", dep->name);
         }
 
         char dep_path[512];
         snprintf(dep_path, sizeof(dep_path), "core/%s", dep->name);
 
-        Package *deppkg = upac_load_repo_package(dep_path);
-        if (!deppkg) {
-            fprintf(stderr, "[upac] Cannot find dependency: %s\n", dep->name);
-            return -1;
+        int dep_idx = -1;
+        for (int j = 0; j < tx_count; j++) {
+            if (strcmp(tx_graph[j].name, dep->name) == 0) {
+                dep_idx = j;
+                break;
+            }
         }
 
-        if (upac_install_package(deppkg, "/") != 0) {
+        if (dep_idx < 0) {
+            Package *deppkg = upac_load_repo_package(dep_path);
+            if (!deppkg) {
+                fprintf(stderr, "[upac] Cannot find dependency: %s\n", dep->name);
+                return -1;
+            }
+            if (build_tx_graph_from_pkg(deppkg, &dep_idx) != 0) {
+                upac_free_package(deppkg);
+                return -1;
+            }
             upac_free_package(deppkg);
-            return -1;
+        } else {
+            if (tx_graph[dep_idx].in_stack) {
+                fprintf(stderr, "[upac] Circular dependency detected: %s\n", dep->name);
+                return -1;
+            }
         }
 
-        upac_free_package(deppkg);
+        if (tx_graph[idx].dep_count < 16) {
+            tx_graph[idx].dep_indices[tx_graph[idx].dep_count++] = dep_idx;
+        }
     }
+
+    tx_graph[idx].in_stack = 0;
+    tx_graph[idx].visited = 1;
+    tx_order[tx_order_count++] = idx;
+
+    *out_idx = idx;
     return 0;
 }
 
@@ -181,15 +239,14 @@ int upac_copy_tree(const char *src, const char *dst, FILE *file_list) {
     return 0;
 }
 
-int upac_install_package(Package *pkg, const char *install_dir) {
+int upac_install_single_package(Package *pkg, const char *install_dir) {
+
     if (geteuid() != 0) {
         fprintf(stderr, "[upac] Must be run as root to install packages\n");
         return -1;
     }
 
     upac_db_init();
-
-    if (upac_resolve_deps(pkg) != 0) return -1;
 
     char build_dir[512];
     snprintf(build_dir, sizeof(build_dir), UPAC_BUILD_DIR "/%s-%s", pkg->name, pkg->version);
@@ -213,7 +270,10 @@ int upac_install_package(Package *pkg, const char *install_dir) {
     chmod(staging_dir, 0777);
 
     if (pkg->url[0] != '\0') {
-        if (upac_fetch_source(pkg, build_dir) != 0) return -1;
+        if (upac_fetch_source(pkg, build_dir) != 0) {
+            fprintf(stderr, "[upac] Failed to fetch source for %s\n", pkg->name);
+            return -1;
+        }
     }
 
     int njobs = sysconf(_SC_NPROCESSORS_ONLN);
@@ -251,6 +311,7 @@ int upac_install_package(Package *pkg, const char *install_dir) {
         chmod(script_path, 0755);
 
         printf("[upac] Building %s-%s (%d jobs)\n", pkg->name, pkg->version, njobs);
+        fflush(stdout);
         char cmd[2048];
         snprintf(cmd, sizeof(cmd), "cd %s && ./upac-build-install.sh", build_dir);
 
@@ -266,6 +327,7 @@ int upac_install_package(Package *pkg, const char *install_dir) {
     snprintf(files_list_path, sizeof(files_list_path), UPAC_FILES_DIR "/%s", pkg->name);
 
     printf("[upac] Installing %s-%s to %s\n", pkg->name, pkg->version, install_dir);
+    fflush(stdout);
 
     FILE *file_list = fopen(files_list_path, "w");
     if (!file_list) {
@@ -294,6 +356,62 @@ int upac_install_package(Package *pkg, const char *install_dir) {
     }
 
     printf("[upac] Installed %s-%s-r%d\n", pkg->name, pkg->version, pkg->revision);
+    return 0;
+}
+
+int upac_install_package(Package *pkg, const char *install_dir) {
+    if (geteuid() != 0) {
+        fprintf(stderr, "[upac] Must be run as root to install packages\n");
+        return -1;
+    }
+
+    upac_db_init();
+
+    int db_lock_fd = upac_lock_db();
+    if (db_lock_fd < 0) {
+        fprintf(stderr, "[upac] Failed to lock database\n");
+        return -1;
+    }
+
+    tx_count = 0;
+    tx_order_count = 0;
+    memset(tx_graph, 0, sizeof(tx_graph));
+
+    int root_idx = -1;
+    if (build_tx_graph_from_pkg(pkg, &root_idx) != 0) {
+        upac_unlock_db(db_lock_fd);
+        return -1;
+    }
+
+    for (int i = 0; i < tx_order_count; i++) {
+        int idx = tx_order[i];
+        TxNode *node = &tx_graph[idx];
+
+        if (strcmp(node->name, pkg->name) == 0) {
+            if (upac_install_single_package(pkg, install_dir) != 0) {
+                upac_unlock_db(db_lock_fd);
+                return -1;
+            }
+        } else {
+            char dep_path[512];
+            snprintf(dep_path, sizeof(dep_path), "core/%s", node->name);
+
+            Package *deppkg = upac_load_repo_package(dep_path);
+            if (!deppkg) {
+                fprintf(stderr, "[upac] Failed to load dependency %s\n", node->name);
+                upac_unlock_db(db_lock_fd);
+                return -1;
+            }
+            if (upac_install_single_package(deppkg, "/") != 0) {
+                upac_free_package(deppkg);
+                upac_unlock_db(db_lock_fd);
+                return -1;
+            }
+            upac_free_package(deppkg);
+        }
+    }
+
+    upac_unlock_db(db_lock_fd);
     return 0;
 }
 

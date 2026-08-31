@@ -19,6 +19,7 @@ static int run_cmd(const char *fmt, ...) {
     va_end(args);
 
     printf("[upac] Running: %s\n", cmd);
+    fflush(stdout);
     int ret = system(cmd);
     if (WIFEXITED(ret) && WEXITSTATUS(ret) == 0) return 0;
     return -1;
@@ -31,7 +32,7 @@ int mkdir_p(const char *path) {
 
     snprintf(tmp, sizeof(tmp), "%s", path);
     len = strlen(tmp);
-    if (tmp[len - 1] == '/') tmp[len - 1] = 0;
+    if (len > 0 && tmp[len - 1] == '/') tmp[len - 1] = 0;
 
     for (p = tmp + 1; *p; p++) {
         if (*p == '/') {
@@ -47,36 +48,68 @@ int upac_update_db(void) {
     mkdir_p(UPAC_CACHE_DIR);
     mkdir_p(UPAC_REPO_CACHE_DIR);
 
-    if (run_cmd("git clone --depth 1 %s %s 2>/dev/null || git -C %s pull",
+    struct stat st;
+    if (stat(UPAC_REPO_CACHE_DIR, &st) == 0) {
+        char git_check[2048];
+        snprintf(git_check, sizeof(git_check), "git -C '%s' rev-parse --git-dir >/dev/null 2>&1", UPAC_REPO_CACHE_DIR);
+        if (system(git_check) != 0) {
+            printf("[upac] Corrupted repo cache, removing and recloning...\n");
+            fflush(stdout);
+            char rm_cmd[2048];
+            snprintf(rm_cmd, sizeof(rm_cmd), "rm -rf '%s'", UPAC_REPO_CACHE_DIR);
+            int rm_ret = system(rm_cmd);
+            (void)rm_ret;
+            mkdir_p(UPAC_REPO_CACHE_DIR);
+        }
+    }
+
+    if (run_cmd("git clone --depth 1 '%s' '%s' 2>/dev/null || git -C '%s' pull",
                 UPAC_REPO_URL, UPAC_REPO_CACHE_DIR, UPAC_REPO_CACHE_DIR) != 0) {
         fprintf(stderr, "[upac] Failed to update repository\n");
+        fflush(stderr);
         return -1;
     }
 
     printf("[upac] Repository updated\n");
+    fflush(stdout);
     return 0;
 }
 
 static char *find_build_file(const char *repo_dir, const char *pkg_path) {
     static char path[1024];
     snprintf(path, sizeof(path), "%s/%s.build", repo_dir, pkg_path);
-    if (access(path, R_OK) == 0) return path;
+    if (access(path, R_OK) == 0) {
+        struct stat st;
+        if (stat(path, &st) == 0 && S_ISREG(st.st_mode)) return path;
+    }
 
     snprintf(path, sizeof(path), "%s/%s", repo_dir, pkg_path);
-    if (access(path, R_OK) == 0) return path;
+    if (access(path, R_OK) == 0) {
+        struct stat st;
+        if (stat(path, &st) == 0 && S_ISREG(st.st_mode)) return path;
+    }
 
     return NULL;
 }
 
 Package *upac_load_repo_package(const char *pkg_path) {
-    if (access(UPAC_REPO_CACHE_DIR, R_OK) != 0) {
+    char git_dir[1024];
+    snprintf(git_dir, sizeof(git_dir), "%s/.git", UPAC_REPO_CACHE_DIR);
+
+    if (access(git_dir, R_OK) != 0) {
         printf("[upac] Repository not cached, updating...\n");
+        fflush(stdout);
+        char rm_cmd[2048];
+        snprintf(rm_cmd, sizeof(rm_cmd), "rm -rf '%s'", UPAC_REPO_CACHE_DIR);
+        int rm_ret = system(rm_cmd);
+        (void)rm_ret;
         if (upac_update_db() != 0) return NULL;
     }
 
     char *build_file = find_build_file(UPAC_REPO_CACHE_DIR, pkg_path);
     if (!build_file) {
         fprintf(stderr, "[upac] Package '%s' not found in repository\n", pkg_path);
+        fflush(stderr);
         return NULL;
     }
 

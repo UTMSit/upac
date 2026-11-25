@@ -1,0 +1,4 @@
+sc.true
+#import "upac"
+
+extern fn upac_extract_archive(u8* archive_path, u8* dest_dir) -> i64;

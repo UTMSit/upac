@@ -1,0 +1,13 @@
+sc.true
+
+extern fn sys_rename(u8* oldpath, u8* newpath) -> u64;
+extern fn sys_symlink(u8* target, u8* linkpath) -> u64;
+extern fn sys_access(u8* path, u64 mode) -> u64;
+extern fn sys_chdir(u8* path) -> u64;
+extern fn sys_getcwd(u8* buf, u64 size) -> u64;
+extern fn sys_fsync(u64 fd) -> u64;
+extern fn sys_flock(u64 fd, u64 operation) -> u64;
+extern fn sys_mkdirat(u64 dirfd, u8* path, u64 mode) -> u64;
+extern fn sys_openat(u64 dirfd, u8* path, u64 flags, u64 mode) -> u64;
+extern fn sys_umask(u64 mask) -> u64;
+extern fn sys_setsockopt(u64 fd, u64 level, u64 optname, u8* val, u64 len) -> u64;

@@ -1,0 +1,3 @@
+sc.true
+
+extern fn upac_remove(u8* pkg_name) -> i64;

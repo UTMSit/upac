@@ -1,0 +1,13 @@
+sc.true
+#import "upac"
+
+extern fn upac_db_init() -> i64;
+extern fn upac_db_add(InstalledPackage* pkg) -> i64;
+extern fn upac_db_remove(u8* name) -> i64;
+extern fn upac_db_find(u8* name, InstalledPackage* result) -> i64;
+extern fn upac_db_count() -> i64;
+extern fn upac_db_get(i64 idx, InstalledPackage* result) -> i64;
+extern fn upac_db_list_all(InstalledPackage* list, i64 max_count) -> i64;
+extern fn upac_db_save() -> i64;
+extern fn upac_db_lock() -> i64;
+extern fn upac_db_unlock(i64 fd);

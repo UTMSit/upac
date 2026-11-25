@@ -1,0 +1,33 @@
+sc.true
+
+struct Dependency {
+    u8 name[256];
+    u8 op[4];
+    u8 ver[64];
+}
+
+struct Package {
+    u8 name[256];
+    u8 ver[64];
+    i64 revision;
+    Dependency depends[16];
+    i64 dep_count;
+    u8 url[512];
+    u8 build_script[4096];
+}
+
+struct InstalledPackage {
+    u8 name[256];
+    u8 ver[64];
+    i64 revision;
+    u8 install_path[512];
+}
+
+struct TxNode {
+    u8 name[256];
+    u8 path[512];
+    i64 dep_indices[16];
+    i64 dep_count;
+    u64 visited;
+    u64 in_stack;
+}

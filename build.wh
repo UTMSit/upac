@@ -1,0 +1,10 @@
+sc.true
+#import "upac"
+
+extern fn compare_versions(u8* v1, u8* v2) -> i64;
+extern fn version_satisfies(u8* installed, u8* required, u8* op) -> i64;
+extern fn upac_parse_build_file(u8* path, Package* pkg) -> i64;
+extern fn upac_pkg_scratch() -> u8*;
+extern fn upac_pkg_alloc() -> u8*;
+extern fn upac_pkg_free(u8* p);
+extern fn upac_expand_url(u8* src, u8* ver, u8* dst, u64 dst_size);

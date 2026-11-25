@@ -1,0 +1,3 @@
+sc.true
+
+extern fn upac_search_local(u8* query) -> i64;

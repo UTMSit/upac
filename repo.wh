@@ -1,0 +1,7 @@
+sc.true
+#import "upac"
+
+extern fn upac_update_db() -> i64;
+extern fn upac_load_repo_package(u8* pkg_path, Package* pkg) -> i64;
+extern fn upac_find_pkg_by_name(u8* repo_dir, u8* name, u8* out, u64 out_size) -> i64;
+extern fn upac_search_repo(u8* query) -> i64;

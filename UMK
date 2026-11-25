@@ -1,28 +1,20 @@
-CC = gcc
-CFLAGS = -O2 -Wall -Wextra -std=c11 -static
-LDFLAGS = -static
-
-SRCS = main.c db.c repo.c build.c install.c remove.c search.c update.c
-OBJS = $(SRCS:.c=.o)
-
-%.o: %.c
-    $(CC) $(CFLAGS) -c -o $@ $<
-eoc
-
-upac: $(OBJS)
-    $(CC) -o $@ $^ $(LDFLAGS)
-eoc
+# upac - Wand rewrite
+# Build: wand2c main.w -o upac -fp
 
 build:
-    call upac
-    echo "=== UPAC BUILD COMPLETE ==="
+	wand2c main.w -o upac -fp
+	echo "=== UPAC BUILD COMPLETE ==="
+eoc
+
+test: build
+	./tests/run.sh
 eoc
 
 clean:
-    rm -f *.o upac
+	rm -f upac
 eoc
 
 install:
-    cp upac /usr/local/bin/
-    mkdir -p /var/lib/upac /var/cache/upac /etc/upac/local
+	install -Dm755 upac /usr/local/bin/upac
+	mkdir -p /var/lib/upac /var/cache/upac /etc/upac/local /var/lib/upac/files
 eoc

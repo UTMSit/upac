@@ -1,0 +1,23 @@
+sc.true
+
+extern fn upac_copy_string(u8* dst, u64 dst_size, u8* src);
+extern fn upac_streq(u8* a, u8* b) -> i64;
+extern fn upac_starts_with(u8* s, u8* prefix) -> i64;
+extern fn upac_contains(u8* haystack, u8* needle) -> i64;
+extern fn upac_trim(u8* s) -> u8*;
+extern fn upac_strip_quotes(u8* s) -> u8*;
+extern fn upac_is_space(u8 c) -> i64;
+extern fn upac_is_alnum(u8 c) -> i64;
+extern fn is_valid_pkg_name(u8* name) -> i64;
+extern fn upac_file_exists(u8* path) -> i64;
+extern fn upac_is_dir(u8* path) -> i64;
+extern fn upac_mkdir_p(u8* path) -> i64;
+extern fn upac_path_join2(u8* dst, u64 dst_size, u8* a, u8* b);
+extern fn upac_path_join3(u8* dst, u64 dst_size, u8* a, u8* b, u8* c);
+extern fn upac_ends_with(u8* s, u8* suffix) -> i64;
+extern fn upac_write_file(u8* path, u8* content) -> i64;
+extern fn upac_append_file(u8* path, u8* content) -> i64;
+extern fn upac_run_cmd(u8* cmd) -> i64;
+extern fn upac_print_u64(u64 n);
+extern fn upac_print_i64(i64 n);
+extern fn upac_remove_path(u8* path) -> i64;

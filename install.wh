@@ -1,0 +1,12 @@
+sc.true
+#import "upac"
+
+extern fn upac_fetch_source(Package* pkg, u8* dest_dir) -> i64;
+extern fn upac_build_package(Package* pkg, u8* build_dir) -> i64;
+extern fn upac_install_single_package(Package* pkg, u8* install_dir) -> i64;
+extern fn upac_install_package(Package* pkg, u8* install_dir) -> i64;
+extern fn upac_install_repo(u8* pkg_path) -> i64;
+extern fn upac_install_local(u8* pkg_name) -> i64;
+extern fn upac_list() -> i64;
+extern fn upac_copy_tree(u8* src, u8* dst, u8* files_list_path, u8* current_pkg) -> i64;
+extern fn upac_find_file_owner(u8* filepath, u8* owner_out, u64 owner_out_size) -> i64;

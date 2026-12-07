@@ -111,7 +111,10 @@ export fn upac_db_parse_line(u8* line, InstalledPackage* pkg) -> i64 {
     u8 ver[64];
     u8 revbuf[32];
     u8 path[512];
-    name[0] = 0; ver[0] = 0; revbuf[0] = 0; path[0] = 0;
+    upac_zero(name*adr, 256);
+    upac_zero(ver*adr, 64);
+    upac_zero(revbuf*adr, 32);
+    upac_zero(path*adr, 512);
 
     u64 i = 0;
     u64 field = 0;

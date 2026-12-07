@@ -1,0 +1,422 @@
+upac Handbook
+=============
+
+upac is the comrun7 package manager: it installs, updates and removes software
+from source recipes, resolves dependencies and keeps a database of what is
+installed and which files belong to which package.
+
+Contents
+--------
+
+    1. What upac is
+    2. Building and installing
+    3. Concepts
+    4. Command reference
+    5. Installing packages
+    6. Finding, listing and updating
+    7. Removing packages
+    8. The repository
+    9. Writing a .build recipe
+    10. What happens during an install
+    11. Dependencies
+    12. Downloads and archives
+    13. The databases and caches
+    14. Local packages
+    15. Troubleshooting
+    16. Developing upac
+    17. Portability notes
+    18. Limitations
+
+
+1. What upac is
+---------------
+
+upac is the Comrun7 package manager, rewritten from C to Wand for portability
+to Linux-like environments, including UTMS7 (a non-Linux OS with
+Linux-compatible syscalls).
+
+It is a source-based package manager: a package is described by a .build
+recipe, the source is downloaded, built with the recipe's shell functions and
+staged into a temporary directory. Only then are the files copied into the
+system and recorded in the database.
+
+upac is self-contained where it can be: it speaks HTTP natively for plain
+http:// downloads, extracts tar archives natively, and uses the system tools
+(git, curl, tar) only where it must.
+
+
+2. Building and installing
+--------------------------
+
+From the upac directory:
+
+    umk build
+    umk test
+    umk install
+
+or manually:
+
+    wand2c main.w -o upac -fp
+
+umk install copies the binary to /usr/local/bin/upac and creates:
+
+    /var/lib/upac            database
+    /var/lib/upac/files      per-package file lists
+    /var/cache/upac          repository and downloads
+    /etc/upac/local          local recipes
+
+On comrun7 the binary lives in /usr/bin/upac and the same directories are
+used.
+
+
+3. Concepts
+-----------
+
+Repository
+    A git checkout of gitupacrep in /var/cache/upac/repo, organized by
+    category:
+
+        core/comrun7-installer.build
+        app-editors/nano.build
+        sys-apps/less.build
+
+Recipe (.build)
+    Metadata plus build/install shell functions for one package.
+
+Package database
+    /var/lib/upac/installed.db, one line per installed package:
+
+        NAME VERSION REVISION INSTALL_PATH
+
+File list
+    /var/lib/upac/files/NAME - every file installed by NAME. Removal uses it.
+
+Build tree
+    /tmp/upac-build-<uid>/NAME-VERSION - source and build output.
+
+Staging tree
+    /tmp/upac-staging-<uid>/NAME-VERSION - DESTDIR where the recipe installs.
+
+The database is locked during a transaction, so two upac runs cannot corrupt
+it.
+
+
+4. Command reference
+--------------------
+
+    upac ogr:<category>/<package>   install from the official repository
+    upac local:<package>            install from /etc/upac/local/<package>.build
+    upac -r <package>               remove a package
+    upac -U [package]               update all packages or one package
+    upac -s ogr:<query>             fuzzy search in the official repository
+    upac -s local:<query>           search local recipes
+    upac -l                         list installed packages
+    upac -u                         update the package database (git pull)
+    upac help                       show the built-in help
+
+Most commands need root. Exit status is 0 on success and non-zero on failure.
+
+
+5. Installing packages
+----------------------
+
+5.1 From the repository
+.......................
+
+    upac -u
+    upac ogr:core/comrun7-installer
+
+The category is mandatory in the ogr: form. If unsure, search first:
+
+    upac -s ogr:installer
+
+5.2 From a local recipe
+.......................
+
+    cp my-package.build /etc/upac/local/
+    upac local:my-package
+
+5.3 Installing to another root
+..............................
+
+The install path comes from the recipe transaction. Normal installs go to /.
+The comrun7 installer does not use this; it calls the scripts directly.
+
+
+6. Finding, listing and updating
+--------------------------------
+
+    upac -s ogr:<query>     fuzzy repository search (case-insensitive,
+                            small typos tolerated)
+    upac -s local:<query>   substring search over /etc/upac/local/*.build
+    upac -l                 installed packages with version and revision
+    upac -u                 refresh the repository checkout (git clone/pull)
+    upac -U                 update every installed package
+    upac -U NAME            update one package
+
+Updating compares the installed version/revision with the repository
+recipe and rebuilds only when the repository is newer.
+
+
+7. Removing packages
+--------------------
+
+    upac -r NAME
+
+Removal deletes the files listed in /var/lib/upac/files/NAME and removes the
+database entry. Files created after the install (configuration you added,
+data in the package's directories) are not tracked and stay on disk.
+Directories that become empty may remain.
+
+
+8. The repository
+-----------------
+
+The default repository is:
+
+    https://github.com/UTMSit/gitupacrep
+
+upac -u clones it into /var/cache/upac/repo (depth 1) the first time and
+pulls changes afterwards. A corrupt checkout is detected and re-cloned.
+A local or HTTP mirror can be used by pointing the recipes at it; the
+repository URL is compiled into repo.w.
+
+
+9. Writing a .build recipe
+--------------------------
+
+9.1 A complete annotated example
+................................
+
+    # Metadata
+    NAME=hello
+    VERSION=1.0
+    REVISION=1
+    URL=http://example.org/hello-1.0.tar.gz
+    DEPENDS="libfoo bar >= 2.0"
+
+    # build() runs inside the extracted source directory (or inside the
+    # build directory when URL is empty).
+    build() {
+        make -j${UPAC_JOBS:-4}
+    }
+
+    # upac_install() stages files into $1 (DESTDIR). Never write to the
+    # running system here.
+    upac_install() {
+        DEST="$1"
+        mkdir -p "$DEST/usr/bin" "$DEST/usr/share/man/man1"
+        install -m 755 hello "$DEST/usr/bin/"
+        install -m 644 hello.1 "$DEST/usr/share/man/man1/"
+    }
+
+9.2 Metadata keys
+..................
+
+    NAME       required; lowercase letters, digits, _, -, .
+    VERSION    package version string
+    REVISION   package revision (integer, default 0)
+    URL        source archive; empty means "no source"
+    DEPENDS    space separated dependency list
+
+9.3 Functions
+.............
+
+    build()          optional; compile in the source directory
+    upac_install()   stage into $1 (DESTDIR)
+    install()        legacy alias for upac_install()
+
+9.4 Environment
+...............
+
+    UPAC_JOBS        parallel job count exported to the recipe (4)
+    DESTDIR          exported staging directory
+    $1               the staging directory passed to upac_install
+
+The recipe is executed by /bin/sh.
+
+
+10. What happens during an install
+----------------------------------
+
+For each package in dependency order:
+
+  1. Load and validate the recipe (NAME, VERSION, REVISION, URL, DEPENDS).
+  2. Create and clean the build and staging directories.
+  3. If URL is set: download the source and extract it.
+  4. Run the recipe:
+       cd <extracted source dir, or build dir>
+       build()
+       upac_install $DESTDIR     (or install $DESTDIR)
+  5. Copy the staged tree into the install path, recording every file in
+     /var/lib/upac/files/NAME and refusing to overwrite files owned by
+     another package.
+  6. Add or update the entry in installed.db.
+
+If a step fails, the transaction stops. Already installed dependencies stay
+installed; the failed package is not recorded.
+
+
+11. Dependencies
+----------------
+
+DEPENDS is a whitespace separated list. Version constraints may be attached:
+
+    DEPENDS="libfoo bar >= 2.0"
+
+Spaces around the operator are normalized, so "bar >= 2.0" is one dependency,
+not three. Dependencies are resolved into an ordered transaction: each one is
+loaded from the repository, built and installed before the package that needs
+it. Cycles are rejected.
+
+Because dependencies are built from source too, a dependency that is not in
+the repository is a hard error for that install.
+
+
+12. Downloads and archives
+--------------------------
+
+Downloads
+    http://     native DNS + HTTP client in net.w
+    https://    curl (no native TLS yet)
+
+Archives
+    plain .tar          native extraction
+    stored .zip        native extraction
+    .tar.gz/.xz/.bz2   system tar
+    deflated .zip     system unzip
+
+The repository itself is synced with git.
+
+
+13. The databases and caches
+----------------------------
+
+    /var/lib/upac/installed.db      installed packages
+    /var/lib/upac/files/<name>      file ownership
+    /var/cache/upac/repo            repository checkout
+    /tmp/upac-build-<uid>/          build trees
+    /tmp/upac-staging-<uid>/        staging trees
+
+The database is a plain text file; back it up before experiments:
+
+    cp -a /var/lib/upac /root/upac-db-backup
+
+
+14. Local packages
+-------------------
+
+Local recipes live in /etc/upac/local/ and are installed with
+upac local:NAME. They are ordinary .build files; use them for your own
+software or for a patched version of a repository package.
+
+
+15. Troubleshooting
+-------------------
+
+"Failed to update repository"
+    No network, or git cannot reach GitHub. Check:
+
+        ping -c 3 github.com
+        git -C /var/cache/upac/repo status
+
+    A corrupt checkout: rm -rf /var/cache/upac/repo && upac -u
+
+Package not found
+    Use category/name and search first: upac -s ogr:<name>
+
+Build fails
+    Read the last lines. Common causes: a missing build dependency, no
+    compiler, a download failure, or GNU-only shell/coreutils options that
+    sfc does not implement. The build tree is kept in /tmp/upac-build-<uid>/
+    so you can reproduce the failure by hand.
+
+Conflict: file already owned by another package
+    upac will not overwrite another package's files. Remove the other
+    package or change the install path.
+
+No space left
+    df -h / /tmp
+
+Database lock problems
+    Another upac process is running. Check with ps and wait for it.
+
+Wrong files removed after -r
+    The file list is the record of ownership. If a package was installed by
+    copying files manually, upac does not know about them.
+
+
+16. Developing upac
+-------------------
+
+16.1 Sources
+............
+
+    main.w      CLI entry point
+    upac.wh     shared types and constants
+    util.w      common helpers (strings, paths, files)
+    sysx.w      extra syscall wrappers not in libw
+    db.w        installed package database
+    build.w     .build parsing, version/dependency helpers
+    repo.w      repository sync, search, package loading
+    install.w   fetch/build/stage/install, transaction graph
+    remove.w    package removal
+    search.w    local package search
+    update.w    package updates
+    archive.w   native tar/stored-zip extraction
+    net.w       native DNS + HTTP downloader
+
+16.2 Tests
+..........
+
+    umk test
+
+or after building:
+
+    ./tests/run.sh
+
+The suite uses user namespaces and bind mounts, so it does not modify host
+system directories. It covers CLI basics, repository install/search, file
+ownership tracking, conflict detection, removal, local installs, native HTTP
+download and native tar extraction.
+
+16.3 Style
+..........
+
+The code targets Wand with explicit types (u8, u64, i64) and manual memory
+management (malloc/mfree). Keep syscall-specific code in sysx.w and libw
+where possible.
+
+
+17. Portability notes
+---------------------
+
+The code targets Linux syscall ABI semantics through Wand/libw syscall
+wrappers. For UTMS7 porting:
+
+  * Keep syscall-number-specific code isolated in sysx.w and the libw
+    syscall module.
+  * The filesystem and process code assumes Linux-like syscalls:
+    open/read/write/stat/lstat/getdents64/fork/execve/wait4/rename/symlink/
+    flock.
+  * Plain http:// downloads use the native client; HTTPS still needs curl
+    until a native TLS backend exists.
+  * Repository sync uses git for the HTTPS GitHub repository. A local HTTP
+    mirror can be used by pointing package URLs at http:// sources.
+  * Compressed archives still use system tar/unzip; plain tar and stored zip
+    are extracted natively.
+  * Recipes execute through /bin/sh; UTMS7 should provide a compatible
+    shell or replace the execution backend.
+  * Paths are centralized as constants in upac.wh and the source files.
+
+
+18. Limitations
+----------------
+
+  * Source-based only: no binary packages and no package signatures.
+  * Version constraints are parsed, but the solver is a simple ordered
+    transaction, not a full SAT solver.
+  * HTTPS downloads depend on curl; repository sync depends on git.
+  * No configuration-file protection on removal or update.
+  * No parallel package builds; recipes may parallelize internally with
+    UPAC_JOBS.

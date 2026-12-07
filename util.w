@@ -6,6 +6,11 @@ sc.true
 #import <io>
 #import <process>
 
+export fn upac_zero(u8* p, u64 n) {
+    u64 i = 0;
+    while (i < n) { p[i] = 0; i = i + 1; }
+}
+
 export fn upac_copy_string(u8* dst, u64 dst_size, u8* src) {
     if (dst_size == 0) { return; }
     if (src == null) { dst[0] = 0; return; }

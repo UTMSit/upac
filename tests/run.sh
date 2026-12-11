@@ -106,7 +106,9 @@ EOF
 
 printf 'hello\n' > "$WORK/httptest/src/hello.txt"
 tar -C "$WORK/httptest" -cf "$WORK/http/src.tar" src
-PORT=8765
+# Pick a free port instead of a fixed one: a fixed port breaks (or silently
+# skips the http subtest) whenever something else is already listening.
+PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
 if command -v python3 >/dev/null 2>&1; then
     python3 -m http.server "$PORT" --directory "$WORK/http" >"$WORK/http.log" 2>&1 &
     HTTP_PID=$!

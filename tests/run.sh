@@ -163,6 +163,10 @@ run_ns "$WORK/list-empty.log" "$UPAC" -l
 assert_contains "$WORK/list-empty.log" "No packages installed"
 run_ns "$WORK/search.log" "$UPAC" -s ogr:test
 assert_contains "$WORK/search.log" "core/testpkg"
+run_ns "$WORK/search-fullpath.log" "$UPAC" -s ogr:core/testpkg
+assert_contains "$WORK/search-fullpath.log" "core/testpkg"
+run_ns "$WORK/search-cat.log" "$UPAC" -s ogr:core
+assert_contains "$WORK/search-cat.log" "core/testpkg"
 
 echo "[test] install from repository"
 run_ns "$WORK/install.log" "$UPAC" ogr:core/testpkg

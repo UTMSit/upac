@@ -273,6 +273,14 @@ export fn upac_search_repo(u8* query) -> i64 {
                             if (hit == 0) {
                                 if (upac_strcasestr_simple(pkg_name*adr, query) == 1) { hit = 1; }
                             }
+                            if (hit == 0) {
+                                // Also match full category/package queries
+                                // such as "app-misc/tree": the install form
+                                // accepts them, so search must as well.
+                                u8 candidate[512];
+                                upac_path_join2(candidate*adr, 512, cat_name, pkg_name*adr);
+                                if (upac_strcasestr_simple(candidate*adr, query) == 1) { hit = 1; }
+                            }
                             if (hit == 1) {
                                 print_string("  ");
                                 print_string(cat_name);

@@ -644,9 +644,11 @@ export fn upac_install_single_package(Package* pkg, u8* install_dir) -> i64 {
         upac_sb_append(script, 32768, sp*adr, "EXTRACTED_DIR=");
         upac_sb_append_char(script, 32768, sp*adr, 34);
         upac_sb_append_char(script, 32768, sp*adr, 34);
-        upac_sb_append(script, 32768, sp*adr, "\nfor d in '");
+        // NOTE: the glob must stay unquoted — sfsh does not expand
+        // partially-quoted patterns ('dir'/* stays literal).
+        upac_sb_append(script, 32768, sp*adr, "\nfor d in ");
         upac_sb_append(script, 32768, sp*adr, build_dir);
-        upac_sb_append(script, 32768, sp*adr, "'/*; do\nif [ -d ");
+        upac_sb_append(script, 32768, sp*adr, "/*; do\nif [ -d ");
         upac_sb_append_char(script, 32768, sp*adr, 34);
         upac_sb_append(script, 32768, sp*adr, "$d");
         upac_sb_append_char(script, 32768, sp*adr, 34);

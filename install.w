@@ -638,25 +638,17 @@ export fn upac_install_single_package(Package* pkg, u8* install_dir) -> i64 {
         upac_sb_append(script, 32768, sp*adr, "export DESTDIR='");
         upac_sb_append(script, 32768, sp*adr, staging_dir);
         upac_sb_append(script, 32768, sp*adr, "'\n");
-        // Detect the extracted dir by glob, not by find: wand find
-        // ignores -mindepth and returns the build dir itself first,
-        // which would cd to the wrong place for nested tarballs.
-        upac_sb_append(script, 32768, sp*adr, "EXTRACTED_DIR=");
-        upac_sb_append_char(script, 32768, sp*adr, 34);
-        upac_sb_append_char(script, 32768, sp*adr, 34);
-        // NOTE: the glob must stay unquoted — sfsh does not expand
-        // partially-quoted patterns ('dir'/* stays literal).
-        upac_sb_append(script, 32768, sp*adr, "\nfor d in ");
+        // Detect the extracted dir via find, filtering the build dir
+        // itself out: wand find ignores -mindepth and prints the start
+        // directory first, which would cd to the wrong place for
+        // nested tarballs. (A for-glob loop also failed under the
+        // guest sfsh with a spurious "expected fi" parse error, and
+        // sfsh does not expand partially-quoted glob patterns.)
+        upac_sb_append(script, 32768, sp*adr, "EXTRACTED_DIR=$(find '");
         upac_sb_append(script, 32768, sp*adr, build_dir);
-        upac_sb_append(script, 32768, sp*adr, "/*; do\nif [ -d ");
-        upac_sb_append_char(script, 32768, sp*adr, 34);
-        upac_sb_append(script, 32768, sp*adr, "$d");
-        upac_sb_append_char(script, 32768, sp*adr, 34);
-        upac_sb_append(script, 32768, sp*adr, " ]; then EXTRACTED_DIR=");
-        upac_sb_append_char(script, 32768, sp*adr, 34);
-        upac_sb_append(script, 32768, sp*adr, "$d");
-        upac_sb_append_char(script, 32768, sp*adr, 34);
-        upac_sb_append(script, 32768, sp*adr, "; break; fi\ndone\n");
+        upac_sb_append(script, 32768, sp*adr, "' -maxdepth 1 -mindepth 1 -type d | grep -v '^");
+        upac_sb_append(script, 32768, sp*adr, build_dir);
+        upac_sb_append(script, 32768, sp*adr, "$' | head -1)\n");
         upac_sb_append(script, 32768, sp*adr, "if [ -z ");
         upac_sb_append_char(script, 32768, sp*adr, 34);
         upac_sb_append(script, 32768, sp*adr, "$EXTRACTED_DIR");

@@ -664,6 +664,23 @@ export fn upac_install_single_package(Package* pkg, u8* install_dir) -> i64 {
         upac_sb_append(script, 32768, sp*adr, "\nfi\n\n");
         upac_sb_append(script, 32768, sp*adr, pkg->build_script*adr);
         upac_sb_append(script, 32768, sp*adr, "\nif type build >/dev/null 2>&1; then\nbuild\nfi\n");
+        // build() may leave the shell in a subdirectory (the common
+        // meson/cmake pattern cds into build/). Restore the source
+        // dir before upac_install so both phases start from the same
+        // place and install functions can safely 'cd build' again.
+        upac_sb_append(script, 32768, sp*adr, "if [ -z ");
+        upac_sb_append_char(script, 32768, sp*adr, 34);
+        upac_sb_append(script, 32768, sp*adr, "$EXTRACTED_DIR");
+        upac_sb_append_char(script, 32768, sp*adr, 34);
+        upac_sb_append(script, 32768, sp*adr, " ]; then\n");
+        upac_sb_append(script, 32768, sp*adr, "cd '");
+        upac_sb_append(script, 32768, sp*adr, build_dir);
+        upac_sb_append(script, 32768, sp*adr, "'\nelse\n");
+        upac_sb_append(script, 32768, sp*adr, "cd ");
+        upac_sb_append_char(script, 32768, sp*adr, 34);
+        upac_sb_append(script, 32768, sp*adr, "$EXTRACTED_DIR");
+        upac_sb_append_char(script, 32768, sp*adr, 34);
+        upac_sb_append(script, 32768, sp*adr, "\nfi\n");
         upac_sb_append(script, 32768, sp*adr, "if type upac_install >/dev/null 2>&1; then\n");
         upac_sb_append(script, 32768, sp*adr, "upac_install $DESTDIR\n");
         upac_sb_append(script, 32768, sp*adr, "else\n");

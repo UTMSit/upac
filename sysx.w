@@ -44,8 +44,8 @@ export fn sys_setsockopt(u64 fd, u64 level, u64 optname, u8* val, u64 len) -> u6
     return(syscall5(366, fd, level, optname, val, len));
 }
 
-// Explicit newfstatat wrappers with AT_FDCWD. UTMS7 can provide the same
-// semantics here if its syscall ABI differs. (libw's sys_stat/sys_lstat work
+// Explicit newfstatat wrappers with AT_FDCWD. Keep the same semantics
+// here if the syscall ABI differs. (libw's sys_stat/sys_lstat work
 // fine; the earlier upac bug was passing `*adr` of an already-heap pointer.)
 export fn upac_sys_stat(u8* path, u8* st) -> u64 {
     return(sys_newfstatat(18446744073709551516, path, st, 0));

@@ -1,6 +1,6 @@
 # upac
 
-`upac` is the Comrun7 package manager. It installs packages from
+`upac` is a package manager. It installs packages from
 recipes in the official repository, with support for prebuilt binary
 packages (`-b`/`--binary`), for Linux-like environments.
 

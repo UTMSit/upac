@@ -16,7 +16,7 @@ sc.true
 #import "net"
 
 fn print_usage() {
-    print_string("upac 1.0-wand - comrun7 package manager\n\n");
+    print_string("upac 1.0-wand - package manager\n\n");
     print_string("Usage:\n");
     print_string("  upac ogr:<category>/<package>   Install from official repo\n");
     print_string("  upac -b ogr:<category>/<package>  Install prebuilt binary if available\n");

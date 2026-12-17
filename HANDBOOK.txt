@@ -1,7 +1,7 @@
 upac Handbook
 =============
 
-upac is the comrun7 package manager: it installs, updates and removes software
+upac is a package manager: it installs, updates and removes software
 from source recipes, resolves dependencies and keeps a database of what is
 installed and which files belong to which package.
 
@@ -31,7 +31,7 @@ Contents
 1. What upac is
 ---------------
 
-upac is the Comrun7 package manager, for Linux-like environments.
+upac is a package manager for Linux-like environments.
 
 It is a source-based package manager: a package is described by a .build
 recipe, the source is downloaded, built with the recipe's shell functions and
@@ -63,8 +63,8 @@ umk install copies the binary to /usr/local/bin/upac and creates:
     /var/cache/upac          repository and downloads
     /etc/upac/local          local recipes
 
-On comrun7 the binary lives in /usr/bin/upac and the same directories are
-used.
+On an installed system the binary lives in /usr/bin/upac and the same
+directories are used.
 
 
 3. Concepts
@@ -74,7 +74,7 @@ Repository
     A git checkout of gitupacrep in /var/cache/upac/repo, organized by
     category:
 
-        core/comrun7-installer.build
+        core/upac.build
         app-editors/nano.build
         sys-apps/less.build
 
@@ -126,7 +126,7 @@ Most commands need root. Exit status is 0 on success and non-zero on failure.
 .......................
 
     upac -u
-    upac ogr:core/comrun7-installer
+    upac ogr:app-misc/tree
 
 The category is mandatory in the ogr: form. If unsure, search first:
 
@@ -188,7 +188,7 @@ with -b installs just the main package, from binary if available.
 ..............................
 
 The install path comes from the recipe transaction. Normal installs go to /.
-The comrun7 installer does not use this; it calls the scripts directly.
+Downstream installers do not use this; they call the scripts directly.
 
 
 6. Finding, listing and updating

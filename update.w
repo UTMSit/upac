@@ -66,7 +66,7 @@ export fn upac_update_single(u8* name) -> i64 {
     }
 
     Package* pkg = upac_pkg_scratch();
-    if (upac_load_repo_package(repo_path*adr, pkg) != 0) { return(0 - 1); }
+    if (upac_load_package_pref(repo_path*adr, pkg) < 0) { return(0 - 1); }
 
     if (pkg->ver[0] == 0) {
         print_string("[upac] Cannot determine repo version for ");
@@ -138,7 +138,7 @@ export fn upac_update(u8* pkg_name) -> i64 {
         }
 
         Package* apkg = upac_pkg_scratch();
-        if (upac_load_repo_package(repo_path*adr, apkg) != 0) {
+        if (upac_load_package_pref(repo_path*adr, apkg) < 0) {
             failed = failed + 1;
             i = i + 1;
             continue;

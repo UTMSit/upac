@@ -87,7 +87,7 @@ export fn upac_tx_build_pkg(Package* pkg, i64* out_idx) -> i64 {
     insp2[0] = 1;
 
     i64 i = 0;
-    while (i < pkg->dep_count) {
+    while (i < pkg->dep_count && upac_no_deps_on() == 0) {
         u8* depb = (u8*)pkg;
         depb = depb + 328 + ((u64)i * 324);
         Dependency* dep = depb;
@@ -108,7 +108,7 @@ export fn upac_tx_build_pkg(Package* pkg, i64* out_idx) -> i64 {
                 u8* depbuf = upac_pkg_alloc();
                 if (depbuf == null) { return(0 - 1); }
                 Package* deppkg = depbuf;
-                if (upac_load_repo_package(dep_path*adr, deppkg) != 0) {
+                if (upac_load_package_pref(dep_path*adr, deppkg) < 0) {
                     print_string("[upac] Cannot find dependency: ");
                     print_string(dep->name*adr);
                     print_char(10);
@@ -612,7 +612,87 @@ export fn upac_install_single_package(Package* pkg, u8* install_dir) -> i64 {
     sys_chmod(build_dir, 511);
     sys_chmod(staging_dir, 511);
 
-    if (pkg->url[0] != 0) {
+    // Binary mode: if a matching binary package exists, download
+    // and extract it into the staging dir instead of fetching
+    // source and building. The copy-to-live + database tail below
+    // is shared with source builds.
+    u8 binrel[512];
+    i64 do_build = 1;
+    if (upac_bin_recipe_for(pkg, binrel*adr, 512) == 0) {
+        u8* binurl = malloc(1024);
+        u8* bindest = malloc(1024);
+        u8* bincmd = malloc(4096);
+        u8* binecmd = malloc(4096);
+        if (binurl == null || bindest == null || bincmd == null || binecmd == null) {
+            if (binurl != null) { mfree(binurl); }
+            if (bindest != null) { mfree(bindest); }
+            if (bincmd != null) { mfree(bincmd); }
+            if (binecmd != null) { mfree(binecmd); }
+            mfree(build_dir); mfree(staging_dir); mfree(rmcmd);
+            return(0 - 1);
+        }
+        upac_bin_tarball_url(binrel*adr, pkg, binurl, 1024);
+        // destination filename = last URL path component
+        u64 ui = 0;
+        u64 ulast = 99999;
+        while (binurl[ui] != 0) {
+            if (binurl[ui] == 47) { ulast = ui; }
+            ui = ui + 1;
+        }
+        upac_path_join2(bindest, 1024, build_dir, binurl + ulast + 1);
+        print_string("[upac] Installing binary ");
+        print_string(pkg->name*adr);
+        print_char(45);
+        print_string(pkg->ver*adr);
+        print_char(10);
+        print_string("[upac] Downloading ");
+        print_string(binurl);
+        print_char(10);
+        upac_copy_string(bincmd, 4096, "curl -fL -o '");
+        u64 cl2 = strlen(bincmd);
+        u64 kk = 0;
+        while (bindest[kk] != 0 && cl2 + 1 < 4096) { bincmd[cl2] = bindest[kk]; cl2 = cl2 + 1; kk = kk + 1; }
+        bincmd[cl2] = 39; cl2 = cl2 + 1;
+        bincmd[cl2] = 32; cl2 = cl2 + 1;
+        bincmd[cl2] = 39; cl2 = cl2 + 1;
+        kk = 0;
+        while (binurl[kk] != 0 && cl2 + 2 < 4096) { bincmd[cl2] = binurl[kk]; cl2 = cl2 + 1; kk = kk + 1; }
+        bincmd[cl2] = 39; cl2 = cl2 + 1;
+        bincmd[cl2] = 0;
+        upac_copy_string(binecmd, 4096, "wget -q -O '");
+        cl2 = strlen(binecmd);
+        kk = 0;
+        while (bindest[kk] != 0 && cl2 + 1 < 4096) { binecmd[cl2] = bindest[kk]; cl2 = cl2 + 1; kk = kk + 1; }
+        binecmd[cl2] = 39; cl2 = cl2 + 1;
+        binecmd[cl2] = 32; cl2 = cl2 + 1;
+        binecmd[cl2] = 39; cl2 = cl2 + 1;
+        kk = 0;
+        while (binurl[kk] != 0 && cl2 + 2 < 4096) { binecmd[cl2] = binurl[kk]; cl2 = cl2 + 1; kk = kk + 1; }
+        binecmd[cl2] = 39; cl2 = cl2 + 1;
+        binecmd[cl2] = 0;
+        i64 dlrc2 = 0;
+        if (process_exec_shell_wait("command -v curl >/dev/null 2>&1") == 0) {
+            dlrc2 = upac_run_cmd(bincmd);
+        } else {
+            dlrc2 = upac_run_cmd(binecmd);
+        }
+        if (dlrc2 != 0) {
+            print_string("[upac] Failed to download binary package\n");
+            mfree(binurl); mfree(bindest); mfree(bincmd); mfree(binecmd);
+            mfree(build_dir); mfree(staging_dir); mfree(rmcmd);
+            return(0 - 1);
+        }
+        i64 erc2 = upac_extract_archive(bindest, staging_dir);
+        mfree(binurl); mfree(bindest); mfree(bincmd); mfree(binecmd);
+        if (erc2 != 0) {
+            print_string("[upac] Failed to extract binary package\n");
+            mfree(build_dir); mfree(staging_dir); mfree(rmcmd);
+            return(0 - 1);
+        }
+        do_build = 0;
+    }
+
+    if (do_build == 1 && pkg->url[0] != 0) {
         if (upac_fetch_source(pkg, build_dir) != 0) {
             print_string("[upac] Failed to fetch source for ");
             print_string(pkg->name*adr);
@@ -621,7 +701,7 @@ export fn upac_install_single_package(Package* pkg, u8* install_dir) -> i64 {
         }
     }
 
-    if (pkg->build_script[0] != 0) {
+    if (do_build == 1 && pkg->build_script[0] != 0) {
         u8* script_path = malloc(1024);
         u8* script = malloc(32768);
         if (script_path == null || script == null) {
@@ -781,6 +861,11 @@ export fn upac_install_package(Package* pkg, u8* install_dir) -> i64 {
         return(0 - 1);
     }
 
+    if (upac_no_deps_on() == 1) {
+        print_string("[upac] --no-dependencies: installing ");
+        print_string(pkg->name*adr);
+        print_string(" without dependencies\n");
+    }
     upac_tx_reset();
     i64 root_idx = 0;
     if (upac_tx_build_pkg(pkg, root_idx*adr) != 0) {
@@ -801,7 +886,7 @@ export fn upac_install_package(Package* pkg, u8* install_dir) -> i64 {
             u8* depbuf2 = upac_pkg_alloc();
             if (depbuf2 == null) { upac_db_unlock(db_lock_fd); return(0 - 1); }
             Package* deppkg = depbuf2;
-            if (upac_load_repo_package(dep_path*adr, deppkg) != 0) {
+            if (upac_load_package_pref(dep_path*adr, deppkg) < 0) {
                 print_string("[upac] Failed to load dependency ");
                 print_string(tx_node_ptr(idx));
                 print_char(10);
@@ -830,7 +915,7 @@ export fn upac_install_repo(u8* pkg_path) -> i64 {
         return(0 - 1);
     }
     Package* pkg = upac_pkg_scratch();
-    if (upac_load_repo_package(pkg_path, pkg) != 0) { return(0 - 1); }
+    if (upac_load_package_pref(pkg_path, pkg) < 0) { return(0 - 1); }
     return(upac_install_package(pkg, "/"));
 }
 

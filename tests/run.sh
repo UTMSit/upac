@@ -20,10 +20,12 @@ trap cleanup EXIT
 
 mkdir -p \
     "$WORK/upac/files" "$WORK/cache/upac/repo/core" "$WORK/cache/upac/repo/.git" \
+    "$WORK/cache/upac/binrepo/core" "$WORK/cache/upac/binrepo/.git" \
+    "$WORK/binpkgs/core" "$WORK/binbuild/usr/bin" \
     "$WORK/local" "$WORK/http" "$WORK/httptest/src" \
     "$WORK/fakeroot/usr/bin" "$FAKEBIN" "$WORK/build" "$WORK/staging"
 
-for tool in rm mkdir cp cat grep find head sh echo ls gcc cc as ld; do
+for tool in rm mkdir cp cat grep find head sh echo ls gcc cc as ld curl tar xz; do
     if command -v "$tool" >/dev/null 2>&1; then
         cp "$(command -v "$tool")" "$FAKEBIN/$(basename "$(command -v "$tool")")" 2>/dev/null || true
     fi
@@ -104,6 +106,52 @@ upac_install() {
 }
 EOF
 
+cat > "$WORK/cache/upac/binrepo/core/binpkg.build" <<'EOF'
+NAME=binpkg
+VERSION=1.0
+REVISION=1
+URL=
+DEPENDS=""
+EOF
+
+cat > "$WORK/cache/upac/repo/core/needdep.build" <<'EOF'
+NAME=needdep
+VERSION=1.0
+REVISION=1
+URL=
+DEPENDS=""
+
+build() {
+    echo "needdep built" > /tmp/upac-test-needdep-built
+}
+
+upac_install() {
+    mkdir -p "$DESTDIR/usr/bin"
+    echo "needdep" > "$DESTDIR/usr/bin/needdep"
+}
+EOF
+
+cat > "$WORK/cache/upac/repo/core/needpkg.build" <<'EOF'
+NAME=needpkg
+VERSION=1.0
+REVISION=1
+URL=
+DEPENDS="needdep"
+
+build() {
+    echo "needpkg built" > /tmp/upac-test-needpkg-built
+}
+
+upac_install() {
+    mkdir -p "$DESTDIR/usr/bin"
+    echo "needpkg" > "$DESTDIR/usr/bin/needpkg"
+}
+EOF
+
+printf 'binpkg-binary\n' > "$WORK/binbuild/usr/bin/binpkg"
+tar --owner=0 --group=0 --numeric-owner -cJf "$WORK/binpkgs/core/binpkg-1.0-r1.tar.xz" -C "$WORK/binbuild" usr
+export UPAC_BIN_URL="file://$WORK/binpkgs"
+
 printf 'hello\n' > "$WORK/httptest/src/hello.txt"
 tar -C "$WORK/httptest" -cf "$WORK/http/src.tar" src
 # Pick a free port instead of a fixed one: a fixed port breaks (or silently
@@ -150,7 +198,7 @@ run_ns() {
 }
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
-assert_contains() { grep -Fq "$2" "$1" || fail "expected '$2' in $1"; }
+assert_contains() { grep -Fq -- "$2" "$1" || fail "expected '$2' in $1"; }
 assert_file() { [[ -f "$1" ]] || fail "missing file $1"; }
 assert_not_file() { [[ ! -e "$1" ]] || fail "unexpected file $1"; }
 
@@ -213,5 +261,29 @@ echo "[test] native tar extraction"
 if [[ -f "$WORK/cache/upac/repo/core/httppkg.build" ]]; then
     assert_contains "$WORK/http-install.log" "Extracting src.tar"
 fi
+
+echo "[test] binary package install (-b)"
+run_ns "$WORK/bin-install.log" "$UPAC" -b ogr:core/binpkg
+assert_contains "$WORK/bin-install.log" "Installing binary binpkg-1.0"
+assert_contains "$WORK/bin-install.log" "Installed binpkg-1.0-r1"
+assert_file "$WORK/fakeroot/usr/bin/binpkg"
+assert_contains "$WORK/fakeroot/usr/bin/binpkg" "binpkg-binary"
+assert_contains "$WORK/upac/files/binpkg" "/usr/bin/binpkg"
+
+echo "[test] --no-dependencies installs only the main package"
+run_ns "$WORK/nodeps.log" "$UPAC" -ndp ogr:core/needpkg
+assert_contains "$WORK/nodeps.log" "--no-dependencies"
+assert_contains "$WORK/nodeps.log" "Installed needpkg-1.0-r1"
+assert_file "$WORK/fakeroot/usr/bin/needpkg"
+assert_not_file "$WORK/fakeroot/usr/bin/needdep"
+
+echo "[test] without -ndp dependencies are installed"
+run_ns "$WORK/needs.log" "$UPAC" ogr:core/needpkg
+assert_contains "$WORK/needs.log" "Installed needdep-1.0-r1"
+assert_file "$WORK/fakeroot/usr/bin/needdep"
+
+echo "[test] binary mode falls back to source when no binpkg exists"
+run_ns "$WORK/bin-fallback.log" "$UPAC" -b ogr:core/testpkg
+assert_contains "$WORK/bin-fallback.log" "Installed testpkg-1.0-r1"
 
 echo "ALL TESTS PASSED"

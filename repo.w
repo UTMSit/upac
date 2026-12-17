@@ -10,6 +10,67 @@ sc.true
 #import "upac"
 #import "build"
 
+sect.binstate
+    i64 binary_mode = 0;
+    i64 no_deps = 0;
+    u8 url_base[1024];
+EOS
+
+export fn upac_set_no_deps(i64 v) {
+    binstate:no_deps = v;
+}
+
+export fn upac_no_deps_on() -> i64 {
+    return(binstate:no_deps);
+}
+
+export fn upac_set_binary_mode(i64 v) {
+    binstate:binary_mode = v;
+}
+
+export fn upac_binary_mode_on() -> i64 {
+    return(binstate:binary_mode);
+}
+
+export fn upac_set_bin_url(u8* v) {
+    if (v == null || v[0] == 0) { return; }
+    upac_copy_string(binstate:url_base*adr, 1024, v);
+    u64 l = strlen(binstate:url_base*adr);
+    while (l > 0 && binstate:url_base[l - 1] == 47) {
+        l = l - 1;
+        binstate:url_base[l] = 0;
+    }
+}
+
+export fn upac_update_db_bin() -> i64 {
+    upac_mkdir_p("/var/cache/upac");
+    upac_mkdir_p("/var/cache/upac/binrepo");
+
+    u8 git_check[2048];
+    upac_copy_string(git_check*adr, 2048, "git -C '/var/cache/upac/binrepo' rev-parse --git-dir >/dev/null 2>&1");
+    i64 rc = process_exec_shell_wait(git_check*adr);
+    if (rc != 0) {
+        print_string("[upac] Corrupted/missing binary repo cache, recloning...\n");
+        upac_run_cmd("rm -rf '/var/cache/upac/binrepo'");
+        upac_mkdir_p("/var/cache/upac/binrepo");
+    }
+
+    i64 r = upac_run_cmd("git clone --depth 1 'https://github.com/UTMSit/gitupacrep-bin' '/var/cache/upac/binrepo' 2>/dev/null || git -C '/var/cache/upac/binrepo' pull");
+    if (r != 0) {
+        print_string("[upac] Failed to update binary repository\n");
+        return(0 - 1);
+    }
+    print_string("[upac] Binary repository updated\n");
+    return(0);
+}
+
+export fn upac_ensure_binrepo() -> i64 {
+    if (upac_is_dir("/var/cache/upac/binrepo") == 1) { return(0); }
+    if (upac_update_db_bin() != 0) { return(0 - 1); }
+    if (upac_is_dir("/var/cache/upac/binrepo") == 1) { return(0); }
+    return(0 - 1);
+}
+
 export fn upac_update_db() -> i64 {
     upac_mkdir_p("/var/cache/upac");
     upac_mkdir_p("/var/cache/upac/repo");
@@ -304,4 +365,119 @@ export fn upac_search_repo(u8* query) -> i64 {
         print_string("  (no matches)\n");
     }
     return(0);
+}
+
+// Resolve a package spec (category/name or bare name) to a
+// category/name path inside the binary repo. Returns 0 on hit.
+export fn upac_bin_find_rel(u8* pkg_path, u8* out, u64 out_size) -> i64 {
+    if (upac_is_dir("/var/cache/upac/binrepo") == 0) { return(0 - 1); }
+    u64 i = 0;
+    i64 has_slash = 0;
+    while (pkg_path[i] != 0) {
+        if (pkg_path[i] == 47) { has_slash = 1; }
+        i = i + 1;
+    }
+    u8* bf = malloc(1024);
+    if (bf == null) { return(0 - 1); }
+    if (has_slash == 1) {
+        upac_copy_string(out, out_size, pkg_path);
+    } else {
+        if (upac_find_pkg_by_name("/var/cache/upac/binrepo", pkg_path, out, out_size) != 0) {
+            mfree(bf);
+            return(0 - 1);
+        }
+    }
+    if (upac_find_build_file("/var/cache/upac/binrepo", out, bf, 1024) != 0) {
+        mfree(bf);
+        return(0 - 1);
+    }
+    mfree(bf);
+    return(0);
+}
+
+// Load a package for install: in binary mode prefer the binary
+// repo recipe (same NAME/VERSION/REVISION/DEPENDS shape as the
+// source recipe; the tarball is fetched by convention), falling
+// back to the source recipe. Returns 1 if a binary recipe was
+// loaded, 0 if a source recipe was loaded, -1 on failure.
+export fn upac_load_package_pref(u8* pkg_path, Package* pkg) -> i64 {
+    if (binstate:binary_mode == 1) {
+        if (upac_ensure_binrepo() == 0) {
+            u8 rel[512];
+            if (upac_bin_find_rel(pkg_path, rel*adr, 512) == 0) {
+                u8 bf[1024];
+                if (upac_find_build_file("/var/cache/upac/binrepo", rel*adr, bf*adr, 1024) == 0) {
+                    if (upac_parse_build_file(bf*adr, pkg) == 0) {
+                        return(1);
+                    }
+                    print_string("[upac] Warning: cannot parse binary recipe, falling back to source\n");
+                }
+            }
+        }
+    }
+    if (upac_load_repo_package(pkg_path, pkg) != 0) { return(0 - 1); }
+    return(0);
+}
+
+// Check whether a binary package exists for an already-loaded
+// package (matched by name+version+revision). On a hit, writes
+// the binary repo category/name path to out_rel and returns 0.
+export fn upac_bin_recipe_for(Package* pkg, u8* out_rel, u64 out_size) -> i64 {
+    if (binstate:binary_mode != 1) { return(0 - 1); }
+    if (upac_is_dir("/var/cache/upac/binrepo") == 0) { return(0 - 1); }
+    u8 rel[512];
+    if (upac_bin_find_rel(pkg->name*adr, rel*adr, 512) != 0) { return(0 - 1); }
+    u8 bf[1024];
+    if (upac_find_build_file("/var/cache/upac/binrepo", rel*adr, bf*adr, 1024) != 0) { return(0 - 1); }
+    Package* binpkg = upac_pkg_scratch();
+    if (binpkg == null) { return(0 - 1); }
+    if (upac_parse_build_file(bf*adr, binpkg) != 0) { return(0 - 1); }
+    if (strcmp(binpkg->name*adr, pkg->name*adr) != 0) { return(0 - 1); }
+    if (strcmp(binpkg->ver*adr, pkg->ver*adr) != 0) { return(0 - 1); }
+    if (binpkg->revision != pkg->revision) { return(0 - 1); }
+    upac_copy_string(out_rel, out_size, rel*adr);
+    return(0);
+}
+
+// Build the download URL for a binary package:
+//   <base>/<category>/<name>-<version>-r<revision>.tar.xz
+export fn upac_bin_tarball_url(u8* rel, Package* pkg, u8* out, u64 out_size) {
+    out[0] = 0;
+    u8* base = binstate:url_base*adr;
+    if (base[0] == 0) {
+        base = "https://raw.githubusercontent.com/UTMSit/gitupacrep-bin/main";
+    }
+    upac_copy_string(out, out_size, base);
+    u64 l = strlen(out);
+    // category part of rel (before the last '/')
+    u64 i = 0;
+    u64 last = 99999;
+    while (rel[i] != 0) {
+        if (rel[i] == 47) { last = i; }
+        i = i + 1;
+    }
+    if (last != 99999) {
+        if (l + 1 < out_size) { out[l] = 47; l = l + 1; }
+        u64 k = 0;
+        while (k <= last && l + 1 < out_size) { out[l] = rel[k]; l = l + 1; k = k + 1; }
+        out[l] = 0;
+    } else {
+        if (l + 1 < out_size) { out[l] = 47; l = l + 1; out[l] = 0; }
+    }
+    k = 0;
+    while (pkg->name[k] != 0 && l + 1 < out_size) { out[l] = pkg->name[k]; l = l + 1; k = k + 1; }
+    out[l] = 45; l = l + 1;
+    k = 0;
+    while (pkg->ver[k] != 0 && l + 1 < out_size) { out[l] = pkg->ver[k]; l = l + 1; k = k + 1; }
+    u8* suf = "-r";
+    k = 0;
+    while (suf[k] != 0 && l + 1 < out_size) { out[l] = suf[k]; l = l + 1; k = k + 1; }
+    u8 revbuf[32];
+    u8* revstr = itoa(pkg->revision, revbuf*adr);
+    k = 0;
+    while (revstr[k] != 0 && l + 1 < out_size) { out[l] = revstr[k]; l = l + 1; k = k + 1; }
+    u8* ext = ".tar.xz";
+    k = 0;
+    while (ext[k] != 0 && l + 1 < out_size) { out[l] = ext[k]; l = l + 1; k = k + 1; }
+    out[l] = 0;
 }

@@ -105,6 +105,10 @@ it.
 --------------------
 
     upac ogr:<category>/<package>   install from the official repository
+    upac -b ogr:<category>/<package>  prefer a prebuilt binary package
+    upac --binary ogr:<...>         same as -b
+    upac --no-dependencies ogr:<...>  install without dependencies
+    upac -ndp ogr:<...>             same as --no-dependencies
     upac local:<package>            install from /etc/upac/local/<package>.build
     upac -r <package>               remove a package
     upac -U [package]               update all packages or one package
@@ -130,13 +134,51 @@ The category is mandatory in the ogr: form. If unsure, search first:
 
     upac -s ogr:installer
 
-5.2 From a local recipe
+5.2 Binary packages (-b / --binary)
+...................................
+
+    upac -b ogr:dev-qt/qt5-base
+    upac --binary ogr:dev-qt/qt5-base
+
+With -b (or --binary), upac first looks for a prebuilt package in
+the binary repository (UTMSit/gitupacrep-bin, cached at
+/var/cache/upac/binrepo). A binary package is a .tar.xz whose
+contents are install-tree paths relative to / (usr/lib/...,
+usr/bin/...). If a recipe with the same name, version and
+revision exists in the binary repository and the matching tarball
+(<name>-<version>-r<revision>.tar.xz in the same category
+directory) downloads successfully, it is extracted and installed
+with no compilation. Dependencies are handled the same way, mix
+of binary and source per package: anything without a matching
+binary package falls back to the normal source build. The -b flag
+also applies to -U updates and makes -u refresh the binary
+repository too.
+
+The download base URL defaults to the raw GitHub content of
+UTMSit/gitupacrep-bin and can be overridden with the UPAC_BIN_URL
+environment variable (useful for mirrors and testing).
+
+Unsigned for now, like source recipes: the binary repository is
+only as trustworthy as the channel serving it.
+
+With --no-dependencies (alias -ndp), only the named package is
+installed; its DEPENDS are not resolved or installed at all:
+
+    upac -ndp ogr:dev-qt/qt5-base
+
+This is meant for cases where the dependencies are already
+present (or deliberately managed separately). Combining -ndp
+with -b installs just the main package, from binary if available.
+
+    upac -b -ndp ogr:dev-qt/qt5-base
+
+5.3 From a local recipe
 .......................
 
     cp my-package.build /etc/upac/local/
     upac local:my-package
 
-5.3 Installing to another root
+5.4 Installing to another root
 ..............................
 
 The install path comes from the recipe transaction. Normal installs go to /.
@@ -413,7 +455,8 @@ wrappers. For UTMS7 porting:
 18. Limitations
 ----------------
 
-  * Source-based only: no binary packages and no package signatures.
+  * Source-primary: binary packages (-b) exist for selected packages; no
+    package signatures.
   * Version constraints are parsed, but the solver is a simple ordered
     transaction, not a full SAT solver.
   * HTTPS downloads depend on curl; repository sync depends on git.

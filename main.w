@@ -19,6 +19,10 @@ fn print_usage() {
     print_string("upac 1.0-wand - comrun7 package manager\n\n");
     print_string("Usage:\n");
     print_string("  upac ogr:<category>/<package>   Install from official repo\n");
+    print_string("  upac -b ogr:<category>/<package>  Install prebuilt binary if available\n");
+    print_string("  upac --binary ogr:<...>         Same as -b (falls back to source build)\n");
+    print_string("  upac --no-dependencies ogr:<...>  Install package without dependencies\n");
+    print_string("  upac -ndp ogr:<...>             Same as --no-dependencies\n");
     print_string("  upac local:<package>            Install from local build file\n");
     print_string("  upac -r <package>               Remove package\n");
     print_string("  upac -U [package]               Update all or specific package\n");
@@ -46,7 +50,36 @@ fn main(u64 argc, u64 argv, u64 envp) -> u64 {
         return(1);
     }
 
-    u8* arg1 = get_arg(argv, 1);
+    // Scan for -b/--binary and --no-dependencies/-ndp (must precede
+    // the command/package) and locate the remaining command argument.
+    i64 binary_flag = 0;
+    i64 nodeps_flag = 0;
+    u64 spec_idx = 0;
+    u64 scan_i = 1;
+    while (scan_i < argc) {
+        u8* a = get_arg(argv, scan_i);
+        if (strcmp(a, "-b") == 0 || strcmp(a, "--binary") == 0) {
+            binary_flag = 1;
+        } else if (strcmp(a, "--no-dependencies") == 0 || strcmp(a, "-ndp") == 0) {
+            nodeps_flag = 1;
+        } else if (spec_idx == 0) {
+            spec_idx = scan_i;
+        }
+        scan_i = scan_i + 1;
+    }
+    if (nodeps_flag == 1) { upac_set_no_deps(1); }
+    if (spec_idx == 0) {
+        print_usage();
+        return(1);
+    }
+    if (binary_flag == 1) {
+        upac_set_binary_mode(1);
+        u8* bin_url = getenv(envp, "UPAC_BIN_URL");
+        if (bin_url != null) { upac_set_bin_url(bin_url); }
+    }
+    u64 name_idx = spec_idx + 1;
+
+    u8* arg1 = get_arg(argv, spec_idx);
 
     if (strcmp(arg1, "help") == 0 || strcmp(arg1, "-h") == 0 || strcmp(arg1, "--help") == 0) {
         print_usage();
@@ -54,12 +87,12 @@ fn main(u64 argc, u64 argv, u64 envp) -> u64 {
     }
 
     if (strcmp(arg1, "-r") == 0) {
-        if (argc < 3) {
+        if (name_idx >= argc) {
             print_string("upac: missing package name\n");
             return(1);
         }
         if (check_root() != 0) { return(1); }
-        u8* name = get_arg(argv, 2);
+        u8* name = get_arg(argv, name_idx);
         if (upac_remove(name) == 0) { return(0); }
         return(1);
     }
@@ -67,17 +100,17 @@ fn main(u64 argc, u64 argv, u64 envp) -> u64 {
     if (strcmp(arg1, "-U") == 0) {
         if (check_root() != 0) { return(1); }
         u8* name = null;
-        if (argc >= 3) { name = get_arg(argv, 2); }
+        if (name_idx < argc) { name = get_arg(argv, name_idx); }
         if (upac_update(name) == 0) { return(0); }
         return(1);
     }
 
     if (strcmp(arg1, "-s") == 0) {
-        if (argc < 3) {
+        if (name_idx >= argc) {
             print_string("upac: usage: upac -s ogr|local:<query>\n");
             return(1);
         }
-        u8* arg2 = get_arg(argv, 2);
+        u8* arg2 = get_arg(argv, name_idx);
         u8 source[16];
         u8 query[256];
         source[0] = 0;
@@ -116,8 +149,11 @@ fn main(u64 argc, u64 argv, u64 envp) -> u64 {
     }
 
     if (strcmp(arg1, "-u") == 0) {
-        if (upac_update_db() == 0) { return(0); }
-        return(1);
+        if (upac_update_db() != 0) { return(1); }
+        if (binary_flag == 1) {
+            if (upac_update_db_bin() != 0) { return(1); }
+        }
+        return(0);
     }
 
     if (upac_starts_with(arg1, "ogr:") == 1) {

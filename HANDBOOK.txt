@@ -31,9 +31,8 @@ Contents
 1. What upac is
 ---------------
 
-upac is the Comrun7 package manager, rewritten from C to Wand for portability
-to Linux-like environments, including UTMS7 (a non-Linux OS with
-Linux-compatible syscalls).
+upac is the Comrun7 package manager, for Linux-like environments,
+including UTMS7 (a non-Linux OS with Linux-compatible syscalls).
 
 It is a source-based package manager: a package is described by a .build
 recipe, the source is downloaded, built with the recipe's shell functions and

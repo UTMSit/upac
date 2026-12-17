@@ -1,6 +1,9 @@
-# upac (Wand rewrite)
+# upac
 
-`upac` is the Comrun7 package manager, rewritten from C to [Wand](https://github.com/user12msd4c/wand2c) for portability to Linux-like environments, including UTMS7 (non-Linux OS with Linux-compatible syscalls).
+`upac` is the Comrun7 package manager. It installs packages from
+recipes in the official repository, with support for prebuilt binary
+packages (`-b`/`--binary`), and runs on Linux-like environments
+including UTMS7 (a non-Linux OS with Linux-compatible syscalls).
 
 ## Build
 
@@ -22,6 +25,8 @@ sudo umk install
 
 ```text
 upac ogr:<category>/<package>   Install from official repo
+upac -b ogr:<...>               Prefer prebuilt binary package (--binary)
+upac -ndp ogr:<...>             Install without dependencies (--no-dependencies)
 upac local:<package>            Install from local build file
 upac -r <package>               Remove package
 upac -U [package]               Update all or specific package

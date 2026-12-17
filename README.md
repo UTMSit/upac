@@ -2,8 +2,7 @@
 
 `upac` is the Comrun7 package manager. It installs packages from
 recipes in the official repository, with support for prebuilt binary
-packages (`-b`/`--binary`), and runs on Linux-like environments
-including UTMS7 (a non-Linux OS with Linux-compatible syscalls).
+packages (`-b`/`--binary`), for Linux-like environments.
 
 ## Build
 
@@ -66,14 +65,14 @@ system directories. It covers CLI basics, repository install/search, file
 ownership tracking, conflict detection, removal, local installs, native HTTP
 download, and native tar extraction.
 
-## UTMS7 / Porting Notes
+## Porting Notes
 
-The code targets Linux syscall ABI semantics through Wand/libw syscall wrappers. For UTMS7 porting:
+The code targets Linux syscall ABI semantics through Wand/libw syscall wrappers.
 
 - Keep syscall-number-specific code isolated in `sysx.w` and libw `syscall` module.
 - Filesystem/process behavior assumes Linux-like syscalls: `open/read/write/stat/lstat/getdents64/fork/execve/wait4/rename/symlink/flock`.
 - Plain `http://` source downloads use the native DNS/HTTP client in `net.w`. HTTPS URLs still fall back to `curl` until a native TLS backend is available.
 - Repository sync still uses `git` for the HTTPS GitHub repository. A local HTTP mirror can be used by pointing package URLs at `http://` sources.
 - Compressed archives (`.tar.gz`, `.tar.xz`, `.tar.bz2`, deflated ZIP) still use system `tar`/`unzip`; plain `.tar` and stored `.zip` are extracted natively.
-- Build/install scripts in package `.build` files still execute via `/bin/sh`; UTMS7 should provide a compatible shell or replace command execution backend.
+- Build/install scripts in package `.build` files still execute via `/bin/sh`; a compatible shell must be provided or the command execution backend replaced.
 - Paths (`/var/lib/upac`, `/var/cache/upac`, `/tmp`) are centralized as constants in `upac.wh`.

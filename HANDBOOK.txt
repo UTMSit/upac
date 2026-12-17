@@ -31,8 +31,7 @@ Contents
 1. What upac is
 ---------------
 
-upac is the Comrun7 package manager, for Linux-like environments,
-including UTMS7 (a non-Linux OS with Linux-compatible syscalls).
+upac is the Comrun7 package manager, for Linux-like environments.
 
 It is a source-based package manager: a package is described by a .build
 recipe, the source is downloaded, built with the recipe's shell functions and
@@ -441,7 +440,7 @@ where possible.
 ---------------------
 
 The code targets Linux syscall ABI semantics through Wand/libw syscall
-wrappers. For UTMS7 porting:
+wrappers:
 
   * Keep syscall-number-specific code isolated in sysx.w and the libw
     syscall module.
@@ -454,8 +453,8 @@ wrappers. For UTMS7 porting:
     mirror can be used by pointing package URLs at http:// sources.
   * Compressed archives still use system tar/unzip; plain tar and stored zip
     are extracted natively.
-  * Recipes execute through /bin/sh; UTMS7 should provide a compatible
-    shell or replace the execution backend.
+  * Recipes execute through /bin/sh; a compatible shell must be
+    provided or the execution backend replaced.
   * Paths are centralized as constants in upac.wh and the source files.
 
 

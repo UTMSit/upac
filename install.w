@@ -639,7 +639,16 @@ export fn upac_install_single_package(Package* pkg, u8* install_dir) -> i64 {
             if (binurl[ui] == 47) { ulast = ui; }
             ui = ui + 1;
         }
-        upac_path_join2(bindest, 1024, build_dir, binurl + ulast + 1);
+        // Cache downloaded tarballs under /var/cache/upac/binpkgs;
+        // only this package's tarball is ever fetched.
+        upac_mkdir_p("/var/cache/upac/binpkgs");
+        upac_path_join2(bindest, 1024, "/var/cache/upac/binpkgs", binurl + ulast + 1);
+        i64 bin_ok = 1;
+        if (upac_file_exists(bindest) == 1) {
+            print_string("[upac] Binary package already downloaded: ");
+            print_string(binurl + ulast + 1);
+            print_char(10);
+        } else {
         print_string("[upac] Installing binary ");
         print_string(pkg->name*adr);
         print_char(45);
@@ -677,19 +686,20 @@ export fn upac_install_single_package(Package* pkg, u8* install_dir) -> i64 {
             dlrc2 = upac_run_cmd(binecmd);
         }
         if (dlrc2 != 0) {
-            print_string("[upac] Failed to download binary package\n");
-            mfree(binurl); mfree(bindest); mfree(bincmd); mfree(binecmd);
-            mfree(build_dir); mfree(staging_dir); mfree(rmcmd);
-            return(0 - 1);
+            print_string("[upac] No binary package available, falling back to source build\n");
+            sys_unlink(bindest);
+            bin_ok = 0;
         }
-        i64 erc2 = upac_extract_archive(bindest, staging_dir);
+        }
+        if (bin_ok == 1) {
+            if (upac_extract_archive(bindest, staging_dir) != 0) {
+                print_string("[upac] Binary package extraction failed, falling back to source build\n");
+                sys_unlink(bindest);
+                bin_ok = 0;
+            }
+        }
         mfree(binurl); mfree(bindest); mfree(bincmd); mfree(binecmd);
-        if (erc2 != 0) {
-            print_string("[upac] Failed to extract binary package\n");
-            mfree(build_dir); mfree(staging_dir); mfree(rmcmd);
-            return(0 - 1);
-        }
-        do_build = 0;
+        if (bin_ok == 1) { do_build = 0; }
     }
 
     if (do_build == 1 && pkg->url[0] != 0) {

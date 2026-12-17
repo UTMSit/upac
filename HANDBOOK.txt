@@ -140,23 +140,31 @@ The category is mandatory in the ogr: form. If unsure, search first:
     upac -b ogr:dev-qt/qt5-base
     upac --binary ogr:dev-qt/qt5-base
 
-With -b (or --binary), upac first looks for a prebuilt package in
-the binary repository (UTMSit/gitupacrep-bin, cached at
-/var/cache/upac/binrepo). A binary package is a .tar.xz whose
-contents are install-tree paths relative to / (usr/lib/...,
-usr/bin/...). If a recipe with the same name, version and
-revision exists in the binary repository and the matching tarball
-(<name>-<version>-r<revision>.tar.xz in the same category
-directory) downloads successfully, it is extracted and installed
-with no compilation. Dependencies are handled the same way, mix
-of binary and source per package: anything without a matching
-binary package falls back to the normal source build. The -b flag
-also applies to -U updates and makes -u refresh the binary
-repository too.
+With -b (or --binary), upac tries a prebuilt package from the
+binary repository (UTMSit/gitupacrep-bin) first. The binary
+repository is never cloned: for each package exactly one tarball
+is fetched, by convention at
+<base>/<category>/<name>-<version>-r<revision>.tar.xz, where the
+category comes from the source repository recipe (which remains
+authoritative for name, version, revision and DEPENDS). A binary
+package is a .tar.xz whose contents are install-tree paths
+relative to / (usr/lib/... usr/bin/...). Downloaded tarballs are
+cached in /var/cache/upac/binpkgs. If the tarball cannot be
+downloaded or extracted, upac falls back to the normal source
+build for that package. Dependencies are handled the same way,
+mix of binary and source per package. The -b flag also applies
+to -U updates.
 
 The download base URL defaults to the raw GitHub content of
 UTMSit/gitupacrep-bin and can be overridden with the UPAC_BIN_URL
 environment variable (useful for mirrors and testing).
+
+Creating binary packages: install the package from source (or
+build it into a staging tree), then run tools/mkbinpkg.sh from
+the upac tree; it writes the tarball and recipe copy into a local
+gitupacrep-bin checkout for review, commit and push. Build with
+baseline flags (-march=x86-64), under GitHub's 100 MB per-file
+limit.
 
 Unsigned for now, like source recipes: the binary repository is
 only as trustworthy as the channel serving it.

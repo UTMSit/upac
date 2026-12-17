@@ -149,11 +149,8 @@ fn main(u64 argc, u64 argv, u64 envp) -> u64 {
     }
 
     if (strcmp(arg1, "-u") == 0) {
-        if (upac_update_db() != 0) { return(1); }
-        if (binary_flag == 1) {
-            if (upac_update_db_bin() != 0) { return(1); }
-        }
-        return(0);
+        if (upac_update_db() == 0) { return(0); }
+        return(1);
     }
 
     if (upac_starts_with(arg1, "ogr:") == 1) {

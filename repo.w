@@ -42,35 +42,6 @@ export fn upac_set_bin_url(u8* v) {
     }
 }
 
-export fn upac_update_db_bin() -> i64 {
-    upac_mkdir_p("/var/cache/upac");
-    upac_mkdir_p("/var/cache/upac/binrepo");
-
-    u8 git_check[2048];
-    upac_copy_string(git_check*adr, 2048, "git -C '/var/cache/upac/binrepo' rev-parse --git-dir >/dev/null 2>&1");
-    i64 rc = process_exec_shell_wait(git_check*adr);
-    if (rc != 0) {
-        print_string("[upac] Corrupted/missing binary repo cache, recloning...\n");
-        upac_run_cmd("rm -rf '/var/cache/upac/binrepo'");
-        upac_mkdir_p("/var/cache/upac/binrepo");
-    }
-
-    i64 r = upac_run_cmd("git clone --depth 1 'https://github.com/UTMSit/gitupacrep-bin' '/var/cache/upac/binrepo' 2>/dev/null || git -C '/var/cache/upac/binrepo' pull");
-    if (r != 0) {
-        print_string("[upac] Failed to update binary repository\n");
-        return(0 - 1);
-    }
-    print_string("[upac] Binary repository updated\n");
-    return(0);
-}
-
-export fn upac_ensure_binrepo() -> i64 {
-    if (upac_is_dir("/var/cache/upac/binrepo") == 1) { return(0); }
-    if (upac_update_db_bin() != 0) { return(0 - 1); }
-    if (upac_is_dir("/var/cache/upac/binrepo") == 1) { return(0); }
-    return(0 - 1);
-}
-
 export fn upac_update_db() -> i64 {
     upac_mkdir_p("/var/cache/upac");
     upac_mkdir_p("/var/cache/upac/repo");
@@ -367,75 +338,28 @@ export fn upac_search_repo(u8* query) -> i64 {
     return(0);
 }
 
-// Resolve a package spec (category/name or bare name) to a
-// category/name path inside the binary repo. Returns 0 on hit.
-export fn upac_bin_find_rel(u8* pkg_path, u8* out, u64 out_size) -> i64 {
-    if (upac_is_dir("/var/cache/upac/binrepo") == 0) { return(0 - 1); }
-    u64 i = 0;
-    i64 has_slash = 0;
-    while (pkg_path[i] != 0) {
-        if (pkg_path[i] == 47) { has_slash = 1; }
-        i = i + 1;
-    }
-    u8* bf = malloc(1024);
-    if (bf == null) { return(0 - 1); }
-    if (has_slash == 1) {
-        upac_copy_string(out, out_size, pkg_path);
-    } else {
-        if (upac_find_pkg_by_name("/var/cache/upac/binrepo", pkg_path, out, out_size) != 0) {
-            mfree(bf);
-            return(0 - 1);
-        }
-    }
-    if (upac_find_build_file("/var/cache/upac/binrepo", out, bf, 1024) != 0) {
-        mfree(bf);
-        return(0 - 1);
-    }
-    mfree(bf);
-    return(0);
-}
-
-// Load a package for install: in binary mode prefer the binary
-// repo recipe (same NAME/VERSION/REVISION/DEPENDS shape as the
-// source recipe; the tarball is fetched by convention), falling
-// back to the source recipe. Returns 1 if a binary recipe was
-// loaded, 0 if a source recipe was loaded, -1 on failure.
+// Load a package for install. Always loads the source recipe:
+// it is authoritative for name/version/revision/category and
+// DEPENDS. In binary mode the install step then tries to fetch
+// the single matching binary tarball (see upac_bin_recipe_for)
+// and falls back to a source build when none is available.
+// Returns 0 on success, -1 on failure.
 export fn upac_load_package_pref(u8* pkg_path, Package* pkg) -> i64 {
-    if (binstate:binary_mode == 1) {
-        if (upac_ensure_binrepo() == 0) {
-            u8 rel[512];
-            if (upac_bin_find_rel(pkg_path, rel*adr, 512) == 0) {
-                u8 bf[1024];
-                if (upac_find_build_file("/var/cache/upac/binrepo", rel*adr, bf*adr, 1024) == 0) {
-                    if (upac_parse_build_file(bf*adr, pkg) == 0) {
-                        return(1);
-                    }
-                    print_string("[upac] Warning: cannot parse binary recipe, falling back to source\n");
-                }
-            }
-        }
-    }
     if (upac_load_repo_package(pkg_path, pkg) != 0) { return(0 - 1); }
     return(0);
 }
 
-// Check whether a binary package exists for an already-loaded
-// package (matched by name+version+revision). On a hit, writes
-// the binary repo category/name path to out_rel and returns 0.
+// Decide whether a binary download should be attempted for an
+// already-loaded package. The binary repo is NOT cloned: at
+// install time only the single tarball for this package is
+// fetched, by convention (see upac_bin_tarball_url). The
+// category is resolved from the source repo cache, which also
+// supplied name/version/revision. Returns 0 when a download
+// should be attempted, writing category/name to out_rel.
 export fn upac_bin_recipe_for(Package* pkg, u8* out_rel, u64 out_size) -> i64 {
     if (binstate:binary_mode != 1) { return(0 - 1); }
-    if (upac_is_dir("/var/cache/upac/binrepo") == 0) { return(0 - 1); }
-    u8 rel[512];
-    if (upac_bin_find_rel(pkg->name*adr, rel*adr, 512) != 0) { return(0 - 1); }
-    u8 bf[1024];
-    if (upac_find_build_file("/var/cache/upac/binrepo", rel*adr, bf*adr, 1024) != 0) { return(0 - 1); }
-    Package* binpkg = upac_pkg_scratch();
-    if (binpkg == null) { return(0 - 1); }
-    if (upac_parse_build_file(bf*adr, binpkg) != 0) { return(0 - 1); }
-    if (strcmp(binpkg->name*adr, pkg->name*adr) != 0) { return(0 - 1); }
-    if (strcmp(binpkg->ver*adr, pkg->ver*adr) != 0) { return(0 - 1); }
-    if (binpkg->revision != pkg->revision) { return(0 - 1); }
-    upac_copy_string(out_rel, out_size, rel*adr);
+    if (upac_is_dir("/var/cache/upac/repo") == 0) { return(0 - 1); }
+    if (upac_find_pkg_by_name("/var/cache/upac/repo", pkg->name*adr, out_rel, out_size) != 0) { return(0 - 1); }
     return(0);
 }
 

@@ -20,7 +20,6 @@ trap cleanup EXIT
 
 mkdir -p \
     "$WORK/upac/files" "$WORK/cache/upac/repo/core" "$WORK/cache/upac/repo/.git" \
-    "$WORK/cache/upac/binrepo/core" "$WORK/cache/upac/binrepo/.git" \
     "$WORK/binpkgs/core" "$WORK/binbuild/usr/bin" \
     "$WORK/local" "$WORK/http" "$WORK/httptest/src" \
     "$WORK/fakeroot/usr/bin" "$FAKEBIN" "$WORK/build" "$WORK/staging"
@@ -106,12 +105,21 @@ upac_install() {
 }
 EOF
 
-cat > "$WORK/cache/upac/binrepo/core/binpkg.build" <<'EOF'
+cat > "$WORK/cache/upac/repo/core/binpkg.build" <<'EOF'
 NAME=binpkg
 VERSION=1.0
 REVISION=1
 URL=
 DEPENDS=""
+
+build() {
+    echo "binpkg built from SOURCE (should not happen with -b)" > /tmp/upac-test-binpkg-built
+}
+
+upac_install() {
+    mkdir -p "$DESTDIR/usr/bin"
+    echo "binpkg-from-source" > "$DESTDIR/usr/bin/binpkg"
+}
 EOF
 
 cat > "$WORK/cache/upac/repo/core/needdep.build" <<'EOF'
@@ -284,6 +292,7 @@ assert_file "$WORK/fakeroot/usr/bin/needdep"
 
 echo "[test] binary mode falls back to source when no binpkg exists"
 run_ns "$WORK/bin-fallback.log" "$UPAC" -b ogr:core/testpkg
+assert_contains "$WORK/bin-fallback.log" "falling back to source build"
 assert_contains "$WORK/bin-fallback.log" "Installed testpkg-1.0-r1"
 
 echo "ALL TESTS PASSED"

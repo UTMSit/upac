@@ -332,9 +332,9 @@ export fn upac_copy_tree(u8* src, u8* dst, u8* files_list_path, u8* current_pkg)
                     }
                 }
             }
+            mfree(src_path);
+            mfree(dst_path);
         }
-        mfree(src_path);
-        mfree(dst_path);
         entry = readdir(dir);
     }
     closedir(dir);

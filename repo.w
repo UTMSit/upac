@@ -379,9 +379,10 @@ export fn upac_bin_tarball_url(u8* rel, Package* pkg, u8* out, u64 out_size) {
         if (rel[i] == 47) { last = i; }
         i = i + 1;
     }
+    u64 k = 0;
     if (last != 99999) {
         if (l + 1 < out_size) { out[l] = 47; l = l + 1; }
-        u64 k = 0;
+        k = 0;
         while (k <= last && l + 1 < out_size) { out[l] = rel[k]; l = l + 1; k = k + 1; }
         out[l] = 0;
     } else {

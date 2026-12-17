@@ -5,7 +5,6 @@ sc.true
 #import <mem>
 #import <string>
 #import <unistd>
-#import "sysx"
 #import "util"
 
 fn upac_copy_n(u8* dst, u8* src, u64 n) {

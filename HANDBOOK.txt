@@ -403,7 +403,6 @@ Wrong files removed after -r
     main.w      CLI entry point
     upac.wh     shared types and constants
     util.w      common helpers (strings, paths, files)
-    sysx.w      extra syscall wrappers not in libw
     db.w        installed package database
     build.w     .build parsing, version/dependency helpers
     repo.w      repository sync, search, package loading
@@ -432,8 +431,8 @@ download and native tar extraction.
 ..........
 
 The code targets Wand with explicit types (u8, u64, i64) and manual memory
-management (malloc/mfree). Keep syscall-specific code in sysx.w and libw
-where possible.
+management (malloc/mfree). Keep syscall-specific code in the libw
+syscall module where possible.
 
 
 17. Portability notes
@@ -442,8 +441,8 @@ where possible.
 The code targets Linux syscall ABI semantics through Wand/libw syscall
 wrappers:
 
-  * Keep syscall-number-specific code isolated in sysx.w and the libw
-    syscall module.
+  * Keep syscall-number-specific code isolated in the libw syscall
+    module.
   * The filesystem and process code assumes Linux-like syscalls:
     open/read/write/stat/lstat/getdents64/fork/execve/wait4/rename/symlink/
     flock.

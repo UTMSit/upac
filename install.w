@@ -6,7 +6,6 @@ sc.true
 #import <mem>
 #import <unistd>
 #import <process>
-#import "sysx"
 #import "util"
 #import "upac"
 #import "build"
@@ -235,7 +234,7 @@ export fn upac_copy_file(u8* src, u8* dst, u8* files_list_path) -> i64 {
 
     // preserve source mode
     u8 st[144];
-    u64 sr = upac_sys_stat(src, st*adr);
+    u64 sr = sys_stat(src, st*adr);
     if (syscall_error(sr) == 0) {
         u32* mode_ptr = st*adr + 24;
         u32 mode = mode_ptr[0];
@@ -273,7 +272,7 @@ export fn upac_copy_tree(u8* src, u8* dst, u8* files_list_path, u8* current_pkg)
             upac_path_join2(dst_path, 1024, dst, entry);
 
             u8 st[144];
-            u64 sr = upac_sys_stat(src_path, st*adr);
+            u64 sr = sys_stat(src_path, st*adr);
             if (syscall_error(sr) == 0) {
                 u32* mode_ptr = st*adr + 24;
                 u32 mode = mode_ptr[0];
@@ -288,7 +287,7 @@ export fn upac_copy_tree(u8* src, u8* dst, u8* files_list_path, u8* current_pkg)
                 } else {
                     // symlink check via lstat
                     u8 lst[144];
-                    u64 lr = upac_sys_lstat(src_path, lst*adr);
+                    u64 lr = sys_lstat(src_path, lst*adr);
                     u64 is_lnk = 0;
                     if (syscall_error(lr) == 0) {
                         u32* lmode_ptr = lst*adr + 24;
@@ -302,7 +301,7 @@ export fn upac_copy_tree(u8* src, u8* dst, u8* files_list_path, u8* current_pkg)
                         if (syscall_error(rl) == 0) {
                             link_target[rl] = 0;
                             u8 dst_st[144];
-                            if (syscall_error(upac_sys_lstat(dst_path, dst_st*adr)) == 0) {
+                            if (syscall_error(sys_lstat(dst_path, dst_st*adr)) == 0) {
                                 sys_unlink(dst_path);
                             }
                             u64 sret = sys_symlink(link_target*adr, dst_path);

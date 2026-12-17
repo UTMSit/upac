@@ -5,7 +5,6 @@ sc.true
 #import <io>
 #import <mem>
 #import <unistd>
-#import "sysx"
 #import "util"
 #import "upac"
 #import "build"

@@ -1,4 +1,4 @@
-# upac - Wand rewrite
+# upac
 # Build: wand2c main.w -o upac -fp
 
 build:

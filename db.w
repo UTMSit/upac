@@ -4,7 +4,6 @@ sc.true
 #import <string>
 #import <io>
 #import <mem>
-#import "sysx"
 #import "util"
 #import "upac"
 

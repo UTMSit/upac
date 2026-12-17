@@ -87,7 +87,6 @@ sudo umk install
 - `main.w` - CLI entry point
 - `upac.wh` - shared types/constants
 - `util.w` - common helpers, path/fs/string utilities
-- `sysx.w` - extra syscall wrappers not covered by current libw
 - `db.w` - installed package database
 - `build.w` - .build parsing, version/dependency helpers
 - `repo.w` - repository sync/search/load, binary package lookup

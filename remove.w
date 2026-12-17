@@ -3,7 +3,6 @@ sc.true
 #import <syscall>
 #import <string>
 #import <io>
-#import "sysx"
 #import "util"
 #import "upac"
 #import "db"
@@ -62,7 +61,7 @@ export fn upac_remove(u8* pkg_name) -> i64 {
                     line[line_pos] = 0;
                     if (line[0] != 0) {
                         u8 st[144];
-                        u64 lr = upac_sys_lstat(line*adr, st*adr);
+                        u64 lr = sys_lstat(line*adr, st*adr);
                         if (syscall_error(lr) == 0) {
                             u32* mode_ptr = st*adr + 24;
                             u32 mode = mode_ptr[0];
@@ -93,7 +92,7 @@ export fn upac_remove(u8* pkg_name) -> i64 {
         line[line_pos] = 0;
         if (line[0] != 0) {
             u8 st[144];
-            u64 lr = upac_sys_lstat(line*adr, st*adr);
+            u64 lr = sys_lstat(line*adr, st*adr);
             if (syscall_error(lr) == 0) {
                 u32* mode_ptr = st*adr + 24;
                 u32 mode = mode_ptr[0];

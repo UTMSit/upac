@@ -5,7 +5,6 @@ sc.true
 #import <io>
 #import <mem>
 #import <unistd>
-#import "sysx"
 #import "util"
 #import "archive"
 
@@ -108,7 +107,7 @@ export fn upac_extract_tar(u8* archive_path, u8* dest_dir) -> i64 {
                         if (target[0] != 0) {
                             mkdirs_for_file(outpath);
                             u8 dst_st[144];
-                            if (syscall_error(upac_sys_lstat(outpath, dst_st*adr)) == 0) {
+                            if (syscall_error(sys_lstat(outpath, dst_st*adr)) == 0) {
                                 sys_unlink(outpath);
                             }
                             if (syscall_error(sys_symlink(target*adr, outpath)) == 1) {

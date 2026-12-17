@@ -5,7 +5,6 @@ sc.true
 #import <string>
 #import <io>
 #import <process>
-#import "sysx"
 #import "util"
 #import "upac"
 
